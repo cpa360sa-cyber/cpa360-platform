@@ -43,6 +43,7 @@ const IC = {
   gauge: '<path d="M12 4a8 8 0 1 0 8 8"/><path d="M12 12l5-3"/><circle cx="12" cy="12" r="1.6"/>',
   route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H13a3 3 0 0 0 0-6H11a3 3 0 0 1 0-6h4.5"/>',
   report: '<path d="M7 3h7l5 5v13H7z"/><path d="M13 3v6h6M10 14l2 2 4-4"/>',
+  tender: '<path d="M5 3h9l4 4v6"/><path d="M13 3v5h5"/><path d="M5 3v18h7"/><path d="M8 11h6M8 15h3"/><circle cx="17" cy="18" r="3"/><path d="M15.5 20.5 15 23l2-1 2 1-.5-2.5"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9"/>',
   pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
@@ -81,6 +82,7 @@ const NAV = [
   { group: "Resources", items: [
     { id: "finance", label: "Finance", icon: "wallet" },
     { id: "finance/requisitions", label: "Procurement", icon: "cart", sub: true },
+    { id: "tenders", label: "Tender Centre", icon: "tender" },
     { id: "assets", label: "Land & Assets", icon: "map" },
     { id: "productivity", label: "Productivity", icon: "sprout" },
   ]},

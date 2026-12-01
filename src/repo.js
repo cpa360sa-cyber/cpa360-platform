@@ -42,6 +42,14 @@ async function pageAll(make) {
     if (!data || data.length < PAGE) return { data: out, error: null };
   }
 }
+/* Like tagArr for records kept as objects (Tender Centre): the id stays out of the object's own fields so the
+   change fingerprint (_orig) only covers the data. */
+function tagRec(obj, row) {
+  if (LOADING) LOADING.add(row.id);
+  Object.defineProperty(obj, "_id", { value: row.id, writable: true, configurable: true, enumerable: false });
+  Object.defineProperty(obj, "_orig", { value: JSON.stringify(obj), writable: true, configurable: true, enumerable: false });
+  return obj;
+}
 function tagObj(obj, row) { if (LOADING) LOADING.add(row.id); return Object.defineProperty(obj, "_id", { value: row.id, enumerable: false }); }
 
 /* Maturity bands are methodology, not per-org data — kept with the dashboard. */
@@ -135,6 +143,8 @@ export async function loadOrg(orgId) {
       .eq("wish_year", new Date().getFullYear()).order("id", { ascending: true }).range(a, b)),
     supabase.from("death_notices").select("id, beneficiary_id, member_name, created_at").eq("org_id", orgId).eq("status", "pending").order("created_at", { ascending: true }),
     sel("beneficiary_applications", "sort"),
+    sel("tenders", "sort"),
+    sel("tender_bids", "sort"),
   ]);
   const bad = results.find((r) => r.error);
   if (bad) throw bad.error;
@@ -145,7 +155,7 @@ export async function loadOrg(orgId) {
          allocations, movable, permits, infra, maint, prodEnt, prodWater, prodRec,
          fin, cats, finTxn, procSup, procReq, procPo,
          finPay, finBills, finQuotes, finContracts, finGrn, finAfs, finMemberPay, finBankRecon, finClose,
-         projects, markets, partnerships, revenue, impact, docs, wishes, deathNotices, applications] =
+         projects, markets, partnerships, revenue, impact, docs, wishes, deathNotices, applications, tenders, tenderBids] =
     results.map((r) => r.data);
   const intakeNew = await countNewIntake(orgId);     // documents members sent through the submission link, waiting for review (never fatal)
 
@@ -345,6 +355,27 @@ export async function loadOrg(orgId) {
       householdsBenefit: num(i.households_benefit), householdsTotal: num(i.households_total),
       revenue: num(i.revenue), training: num(i.training),
       jobsByYear: i.jobs_by_year || [],
+    },
+    tenders: {
+      list: (tenders || []).map((r) => tagRec({
+        no: r.tender_no || "", title: r.title, scope: r.scope || "", category: r.category || "Goods", commodity: r.commodity || "",
+        budgetCat: r.budget_category || "", estValue: r.est_value == null ? "" : num(r.est_value), method: r.method || "",
+        prefSystem: r.pref_system || "80/20", funcThreshold: num(r.func_threshold), briefing: r.briefing || "None",
+        briefingAt: r.briefing_at || "", briefingVenue: r.briefing_venue || "", advertisedOn: r.advertised_on || "", advertMedia: r.advert_media || "",
+        closingAt: r.closing_at || "", closingVenue: r.closing_venue || "", validityDays: num(r.validity_days) || 90, stage: r.stage || "T01",
+        bscRef: r.bsc_ref || "", bscDate: r.bsc_date || "", becDate: r.bec_date || "", bacRef: r.bac_ref || "", bacDate: r.bac_date || "",
+        awardBidId: r.award_bid_id || "", awardValue: r.award_value == null ? "" : num(r.award_value), awardDate: r.award_date || "",
+        objectionEnds: r.objection_ends || "", contractRef: r.contract_ref || "", contractStart: r.contract_start || "", contractEnd: r.contract_end || "",
+        delivery: r.delivery || "", enquiries: r.enquiries || "",
+        requirements: Array.isArray(r.requirements) ? r.requirements : [], funcCriteria: Array.isArray(r.func_criteria) ? r.func_criteria : [],
+        goals: Array.isArray(r.goals) ? r.goals : [], activity: Array.isArray(r.activity) ? r.activity : [], notes: r.notes || "",
+      }, r)),
+      bids: (tenderBids || []).map((r) => tagRec({
+        tenderId: r.tender_id, bidder: r.bidder, csd: r.csd_no || "", taxPin: r.tax_pin || "", taxStatus: r.tax_status || "Not checked",
+        bbbee: r.bbbee_level || "", cipc: r.cipc_no || "", contact: r.contact || "", price: r.price == null ? "" : num(r.price),
+        receivedAt: r.received_at || "", late: !!r.late, docs: r.docs || {}, adminOk: r.admin_ok == null ? null : !!r.admin_ok,
+        funcScores: r.func_scores || {}, goalPoints: r.goal_points || {}, outcome: r.outcome || "Received", notes: r.notes || "",
+      }, r)),
     },
     _docCounts: docCounts,
   };
@@ -895,6 +926,26 @@ export async function saveSection(orgId, section, D) {
       return reconcile("succession_cases", orgId, D.beneficiaryCentre.succession, (r, i) => ({
         deceased_ref: nn(r[0]), deceased_name: r[1], date_of_death: nn(r[2]), successor_name: nn(r[3]),
         relationship: nn(r[4]), lodged_on: nn(r[5]), status: r[6], notes: nn(r[7]), sort: i,
+      }));
+    case "tenders":
+      return reconcile("tenders", orgId, D.tenders.list, (t, i) => ({
+        tender_no: nn(t.no), title: t.title, scope: nn(t.scope), category: t.category || "Goods", commodity: nn(t.commodity),
+        budget_category: nn(t.budgetCat), est_value: t.estValue === "" || t.estValue == null ? null : num(t.estValue), method: nn(t.method),
+        pref_system: t.prefSystem || "80/20", func_threshold: num(t.funcThreshold), briefing: t.briefing || "None",
+        briefing_at: nn(t.briefingAt), briefing_venue: nn(t.briefingVenue), advertised_on: nn(t.advertisedOn), advert_media: nn(t.advertMedia),
+        closing_at: nn(t.closingAt), closing_venue: nn(t.closingVenue), validity_days: Math.round(num(t.validityDays)) || 90, stage: t.stage || "T01",
+        bsc_ref: nn(t.bscRef), bsc_date: nn(t.bscDate), bec_date: nn(t.becDate), bac_ref: nn(t.bacRef), bac_date: nn(t.bacDate),
+        award_bid_id: nn(t.awardBidId), award_value: t.awardValue === "" || t.awardValue == null ? null : num(t.awardValue), award_date: nn(t.awardDate),
+        objection_ends: nn(t.objectionEnds), contract_ref: nn(t.contractRef), contract_start: nn(t.contractStart), contract_end: nn(t.contractEnd),
+        delivery: nn(t.delivery), enquiries: nn(t.enquiries),
+        requirements: t.requirements || [], func_criteria: t.funcCriteria || [], goals: t.goals || [], activity: t.activity || [], notes: nn(t.notes), sort: i,
+      }));
+    case "tender_bids":
+      return reconcile("tender_bids", orgId, D.tenders.bids, (b, i) => ({
+        tender_id: b.tenderId, bidder: b.bidder, csd_no: nn(b.csd), tax_pin: nn(b.taxPin), tax_status: b.taxStatus || "Not checked",
+        bbbee_level: nn(b.bbbee), cipc_no: nn(b.cipc), contact: nn(b.contact), price: b.price === "" || b.price == null ? null : num(b.price),
+        received_at: nn(b.receivedAt), late: !!b.late, docs: b.docs || {}, admin_ok: b.adminOk == null ? null : !!b.adminOk,
+        func_scores: b.funcScores || {}, goal_points: b.goalPoints || {}, outcome: b.outcome || "Received", notes: nn(b.notes), sort: i,
       }));
     case "beneficiary_applications":
       return reconcile("beneficiary_applications", orgId, D.beneficiaryCentre.applications, (r, i) => ({

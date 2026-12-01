@@ -18,6 +18,7 @@ import { openFamilyTree } from "./family-tree.js";
 import { findRegisterMatch, last4, memberRef, levelOfRole, refForPosition } from "./family-tree-logic.js";
 import { verificationStats, verificationReportHtml, verificationCsv } from "./verification-report.js";
 import { makeApplicationFormPdf } from "./application-form-pdf.js";
+import { renderTenderCentre } from "./tender-centre.js";
 import { openHouseholdImport } from "./household-import.js";
 import { openIdIntake } from "./id-intake.js";
 import { renderFamilyTrees } from "./family-trees.js";
@@ -50,6 +51,7 @@ const STATUS_TONE = {
   "Open": "warning", "Draft": "warning", "Forming": "warning", "Upcoming": "warning", "Declared": "warning", "Scheduled": "warning",
   "Under Review": "warning", "On leave": "warning", "Archived": "warning", "Frozen": "warning",
   "Received": "warning", "Awaiting Documents": "warning", "Recommended": "warning", "Added to Register": "good", "Rejected": "critical",
+  "Awarded": "good", "Unsuccessful": "neutral", "Evaluated": "neutral", "Non-responsive": "critical", "Eliminated (functionality)": "critical", "Withdrawn": "neutral",
   "Overdue": "critical", "Disputed": "critical", "Delayed": "critical", "Vacant": "critical", "Inquorate": "critical", "Outstanding": "critical", "Expired": "critical",
   "Not Started": "neutral", "Retired": "neutral", "Exited": "neutral", "Disposed": "neutral",
   "In use": "good", "In storage": "neutral", "Under repair": "warning", "Lost / stolen": "critical", "Disposed / written off": "neutral",
@@ -74,6 +76,7 @@ export const NAV = [
   { id: "administration", label: "Administration", group: "Operations", eyebrow: "Operations", title: "Administration Centre", sub: "Correspondence, the delegation-of-authority matrix, policies & SOPs and the institutional records index." },
   { id: "hr", label: "HR", group: "Operations", eyebrow: "Operations", title: "HR Centre", sub: "Staff register, positions and the organogram, and monthly payroll summaries." },
   { id: "finance", label: "Finance & Procurement", group: "Operations", eyebrow: "Operations", title: "Finance & Procurement", sub: "Budget, transactions, requisitions, purchase orders, suppliers, payments and procurement compliance." },
+  { id: "tenders", label: "Tender Centre", group: "Operations", eyebrow: "Operations", title: "Tender Centre", sub: "Tenders and quotations from need to contract — tender numbers, committees, SBD documents, PPPFA scoring, awards and objections." },
   { id: "assets", label: "Land & Assets", group: "Operations", eyebrow: "Operations", title: "Land & Assets", sub: "Land parcels, allocations, leases, permits, infrastructure, the asset register and maintenance." },
   { id: "productivity", label: "Productivity Centre", group: "Operations", eyebrow: "Operations", title: "Productivity Centre", sub: "Crops, orchards, timber, livestock, water, labour, inputs, harvest, sales and cost of production." },
   { id: "projects", label: "Projects & Commercialisation", group: "Operations", eyebrow: "Operations", title: "Projects & Commercialisation", sub: "Project pipeline and scorecards, business cases, funding readiness, markets, partnerships and revenue." },
@@ -101,7 +104,7 @@ let CAN_EDIT = false;
 /* Access levels: a Member edits the day-to-day records but Finance & Procurement and HR are for Admins and
    Owners (the database enforces the same rule). CAN_EDIT is worked out per view from these. */
 let BASE_EDIT = false;
-const MEMBER_LOCKED_VIEWS = { finance: "Finance & Procurement", hr: "HR" };
+const MEMBER_LOCKED_VIEWS = { finance: "Finance & Procurement", hr: "HR", tenders: "Tender Centre" };
 const viewLocked = (v) => ROLE === "member" && !!MEMBER_LOCKED_VIEWS[v];
 const syncEditFlag = (v) => { CAN_EDIT = BASE_EDIT && !viewLocked(v); };
 let ROLE = "viewer";
@@ -6635,7 +6638,7 @@ function comingSoon(title, items, foot) {
 const RENDERERS = {
   exec: () => { renderExec(); ensureDashLayout(); }, score: renderScore, journey: renderJourney,
   profile: renderProfile, beneficiary: renderBeneficiary, administration: renderAdministration, hr: renderHR,
-  finance: renderFinance, assets: renderAssets, productivity: renderProductivity, projects: renderProjects,
+  finance: renderFinance, tenders: renderTenders, assets: renderAssets, productivity: renderProductivity, projects: renderProjects,
   masterfile: renderMasterFile, actions: renderActions, impact: renderImpact, gallery: renderGallery,
   communication: renderCommunicationView,
 };
@@ -6649,6 +6652,14 @@ const commCtx = () => ({
   h: { esc, toast, pill, statTile, stateHtml, govModal, confirmModal, subtabStrip, wireSubtabs, SUBTAB, waNumber, prettyCell, printHtmlDoc, sigImg, chairName },
 });
 function renderCommunicationView() { renderCommunication(commCtx()); }
+function renderTenders() {
+  renderTenderCentre($("tenders-subtabs"), $("tenders-body"), {
+    data: () => DATA, canEdit: CAN_EDIT, commit, rerender: () => renderCurrent(),
+    subtab: () => SUBTAB.tenders, setSubtab: (id) => { SUBTAB.tenders = id; },
+    signers: () => ({ chair: chairName(), secretary: secName() }),
+    h: { esc, statTile, statusPill, pill, toast, fmtR, fmtDay, openModal, confirmModal, docChip, wireDocChips, mountRegister, subtabStrip, wireSubtabs },
+  });
+}
 
 /* Condolence notices: marking a member Deceased (by any route) queues ONE notice for the CPA to
    review and send — nothing goes out without a person confirming. See communication.js. */
@@ -8253,6 +8264,11 @@ const VIEW_HTML = `
   <section class="view hidden" id="view-finance">
     <div id="finance-subtabs"></div>
     <div id="finance-body"></div>
+  </section>
+
+  <section class="view hidden" id="view-tenders">
+    <div id="tenders-subtabs"></div>
+    <div id="tenders-body"></div>
   </section>
 
   <section class="view hidden" id="view-projects">
