@@ -304,7 +304,7 @@ export function newTender({ cpaName = "", template = null, estValue = "", year =
     budgetCat: "", estValue, method: m.code, prefSystem: sys, funcThreshold: tp.funcThreshold || 0, briefing: "None", briefingAt: "", briefingVenue: "",
     advertisedOn: "", advertMedia: "", closingAt: "", closingVenue: "", validityDays: 90, stage: "T01",
     bscRef: "", bscDate: "", becDate: "", bacRef: "", bacDate: "", awardBidId: "", awardValue: "", awardDate: "", objectionEnds: "",
-    contractRef: "", contractStart: "", contractEnd: "", delivery: tp.delivery || "", enquiries: "",
+    poRef: "", contractRef: "", contractStart: "", contractEnd: "", delivery: tp.delivery || "", enquiries: "",
     requirements: [...defaultRequirements(category), ...(tp.extraRequirements || [])],
     funcCriteria: (tp.funcCriteria || []).map((c) => ({ ...c })), goals: defaultGoals(sys), activity: [], notes: "",
   };
@@ -403,6 +403,102 @@ export function evaluationReportHtml(t, bids, cpa = {}) {
     : "No bid is responsive. The committee recommends that the bid be cancelled and re-advertised."}</p>
   <div class="sig"><div>BEC Chairperson — name &amp; signature</div><div>BEC Member — name &amp; signature</div><div>BEC Member — name &amp; signature</div></div>
   <div class="sig"><div>Date of the BEC meeting: ${esc(day(t.becDate))}</div><div></div><div></div></div>`, cpa);
+}
+
+/* ------------------------------------------------- purchase order & contract ---- */
+/* Default numbers hang off the tender number, so the paper trail reads back to the tender. */
+export const defaultRefs = (t) => ({ po: `${t.no}/PO`, contract: `${t.no}/C` });
+/* National Treasury contract forms: SBD 7.1 (goods), 7.2 (services); works use a form of agreement. */
+export const CONTRACT_FORMS = {
+  Goods: { code: "SBD 7.1", title: "Contract form — purchase of goods" },
+  Services: { code: "SBD 7.2", title: "Contract form — rendering of services" },
+  Works: { code: "Form of agreement", title: "Form of agreement — construction works" },
+};
+export const VAT_RATE = 0.15;
+export const vatSplit = (incl) => { const v = +incl || 0, excl = r2(v / (1 + VAT_RATE)); return { excl, vat: r2(v - excl), incl: r2(v) }; };
+
+function supplierBlock(bid) {
+  return `<table class="kv"><tr><td>Supplier</td><td><b>${esc(bid.bidder)}</b></td></tr>
+  <tr><td>CSD supplier number</td><td class="ref">${esc(bid.csd || "—")}</td></tr>
+  <tr><td>Company registration (CIPC)</td><td class="ref">${esc(bid.cipc || "—")}</td></tr>
+  <tr><td>Tax compliance status PIN</td><td class="ref">${esc(bid.taxPin || "—")} (${esc(bid.taxStatus || "Not checked")})</td></tr>
+  <tr><td>B-BBEE status</td><td>${esc(bid.bbbee || "—")}</td></tr>
+  <tr><td>Contact / address</td><td>${nl(bid.contact || "—")}</td></tr></table>`;
+}
+
+/** Official purchase order — the commitment the supplier delivers and invoices against. */
+export function purchaseOrderHtml(t, bid, cpa = {}, signers = {}) {
+  const po = t.poRef || defaultRefs(t).po, v = vatSplit(t.awardValue);
+  return shell(`Purchase order ${po}`, `
+  <h1>OFFICIAL PURCHASE ORDER</h1>
+  <table class="kv"><tr><td>Order number</td><td class="ref"><b>${esc(po)}</b></td></tr>
+  <tr><td>Order date</td><td>${esc(day(t.contractStart || t.awardDate))}</td></tr>
+  <tr><td>Tender / quotation</td><td class="ref">${esc(t.no)}</td></tr>
+  <tr><td>Contract number</td><td class="ref">${esc(t.contractRef || defaultRefs(t).contract)}</td></tr>
+  <tr><td>Budget line</td><td>${esc(t.budgetCat || "—")}</td></tr>
+  <tr><td>Award</td><td>${esc(t.bacRef ? `BAC resolution ${t.bacRef}` : "Delegated approval")}, ${esc(day(t.awardDate))}</td></tr></table>
+  <h2>Supplier</h2>${supplierBlock(bid)}
+  <h2>Order</h2>
+  <table><tr><th style="width:30px">No.</th><th>Description</th><th style="width:130px">Amount</th></tr>
+  <tr><td>1</td><td><b>${esc(t.title)}</b>${t.commodity ? `<br><span class="muted">${esc(t.commodity)}</span>` : ""}<br>
+    <span class="muted">Quantities, specifications and unit prices as in the specification of bid ${esc(t.no)} and the supplier's pricing schedule, which form part of this order.</span></td>
+    <td class="n">${money(v.excl)}</td></tr>
+  <tr><td></td><td style="text-align:right">VAT (${VAT_RATE * 100}%)</td><td class="n">${money(v.vat)}</td></tr>
+  <tr><td></td><td style="text-align:right"><b>Total (incl. VAT)</b></td><td class="n"><b>${money(v.incl)}</b></td></tr></table>
+  <h2>Delivery</h2><p>${nl(t.delivery || "As set out in the specification.")}</p>
+  <h2>Conditions</h2><ol>
+  <li>This order is issued under bid ${esc(t.no)} and the National Treasury General Conditions of Contract, with the special conditions in the bid documents.</li>
+  <li>Quote the order number <b>${esc(po)}</b> on every delivery note and tax invoice. Invoices without it will be returned.</li>
+  <li>Goods are only accepted once counted and inspected and a goods received note (GRN) is signed by the CPA. Goods that do not meet the specification will be returned at the supplier's cost.</li>
+  <li>Payment within 30 days of a valid tax invoice and signed GRN, by EFT to the bank account verified on the CSD.</li>
+  <li>The order value may not be exceeded, and no variation is valid unless approved in writing by the CPA.</li></ol>
+  <div class="sig"><div>${esc(signers.chair || "Chairperson")}<br>Chairperson — authorised by</div><div>${esc(signers.treasurer || "Treasurer")}<br>Treasurer</div><div>Date</div></div>
+  <div class="sig"><div>Order accepted for the supplier — name and signature</div><div>Date</div></div>`, cpa);
+}
+
+/** The contract, in the shape of the SBD 7.1 / 7.2 contract forms: the bidder's offer (part 1) and the CPA's acceptance (part 2). */
+export function contractHtml(t, bid, cpa = {}, signers = {}) {
+  const form = CONTRACT_FORMS[t.category] || CONTRACT_FORMS.Goods, ref = t.contractRef || defaultRefs(t).contract, v = vatSplit(t.awardValue);
+  const verb = t.category === "Services" ? "render the services" : t.category === "Works" ? "execute and complete the works" : "supply the goods";
+  return shell(`${form.code} ${ref}`, `
+  <h1>${esc(form.title.toUpperCase())}</h1><div class="muted">${esc(form.code)} · Contract number <span class="ref">${esc(ref)}</span> · Bid <span class="ref">${esc(t.no)}</span></div>
+  <p class="muted">This form must be completed in duplicate by the successful bidder (part 1) and the CPA (part 2). Each keeps one signed original.</p>
+  <h2>Part 1 — To be filled in by the bidder</h2>
+  <p>1. I, the undersigned, for and on behalf of <b>${esc(bid.bidder)}</b>, hereby undertake to ${verb} described in bid <b>${esc(t.no)}</b>
+  (<i>${esc(t.title)}</i>) in accordance with the requirements and specifications stipulated in that bid, at the price quoted:
+  <b>${money(v.incl)}</b> including VAT (${money(v.excl)} excluding VAT).</p>
+  <p>2. The following documents form and are part of this contract:</p><ol type="a">
+  <li>Invitation to bid (SBD 1)</li><li>Specification / terms of reference</li><li>Pricing schedule submitted with the bid</li>
+  <li>Bidder's disclosure (SBD 4) and preference points claim form (SBD 6.1)</li><li>National Treasury General Conditions of Contract</li>
+  <li>Special conditions of contract in the bid documents</li><li>Letter of award dated ${esc(day(t.awardDate))}</li></ol>
+  <p>3. I confirm that I have satisfied myself as to the correctness and validity of my bid, that the price covers all my obligations, and that I accept full responsibility for the proper fulfilment of the obligations and conditions of this contract.</p>
+  <p>4. I confirm that I am duly authorised to sign this contract.</p>
+  ${supplierBlock(bid)}
+  <div class="sig"><div>Name and signature — for the bidder</div><div>Capacity</div><div>Date</div></div>
+  <div class="sig"><div>Witness 1</div><div>Witness 2</div><div>Place</div></div>
+  <h2>Part 2 — To be filled in by the CPA</h2>
+  <p>1. I, <b>${esc(signers.chair || "the Chairperson")}</b>, in my capacity as Chairperson of <b>${esc(cpa.name || "the CPA")}</b>, accept the bid of <b>${esc(bid.bidder)}</b> under bid <b>${esc(t.no)}</b>${t.bacRef ? ` as resolved by the Bid Adjudication Committee (resolution ${esc(t.bacRef)}, ${esc(day(t.bacDate))})` : ""}.</p>
+  <table><tr><th>Description</th><th style="width:120px">Price (incl. VAT)</th><th style="width:140px">Contract period</th><th>Delivery / performance</th></tr>
+  <tr><td>${esc(t.title)}</td><td class="n">${money(v.incl)}</td><td>${esc(day(t.contractStart))}${t.contractEnd ? ` to ${esc(day(t.contractEnd))}` : ""}</td><td>${nl(t.delivery || "As in the specification")}</td></tr></table>
+  <p>2. Purchase order number: <span class="ref">${esc(t.poRef || defaultRefs(t).po)}</span>. Payment within 30 days of a valid tax invoice and proof of delivery / completion.</p>
+  <p>3. I confirm that I am duly authorised to sign this contract.</p>
+  <div class="sig"><div>${esc(signers.chair || "Chairperson")}<br>Chairperson — signature</div><div>${esc(signers.secretary || "Secretary")}<br>Secretary — signature</div><div>Date</div></div>
+  <div class="sig"><div>Witness 1</div><div>Witness 2</div><div>Place</div></div>`, cpa);
+}
+
+/** The rows the award adds to Finance's registers — only the ones that aren't there yet (matched by reference / name),
+    so it is safe to run more than once. Row shapes follow repo.js: PO, contract and supplier registers. */
+export function financeEntries(t, bid, fin = {}) {
+  const refs = defaultRefs(t), po = t.poRef || refs.po, con = t.contractRef || refs.contract, start = t.contractStart || t.awardDate || "";
+  const has = (arr, i, v) => (arr || []).some((r) => String(r[i] || "").trim().toLowerCase() === String(v).trim().toLowerCase());
+  const what = `${t.title} — tender ${t.no}`, form = CONTRACT_FORMS[t.category] || CONTRACT_FORMS.Goods;
+  return {
+    po: has(fin.pos, 0, po) ? null : [po, start, bid.bidder, what, +t.awardValue || 0, t.no, "Open"],
+    contract: has(fin.contracts, 0, con) ? null : [con, bid.bidder, what, `${form.code} — ${form.title.replace(/^Contract form — |^Form of agreement — /, "")}`,
+      start, t.contractEnd || "", +t.awardValue || 0, "", "Active", `Awarded under tender ${t.no}${t.bacRef ? `; BAC resolution ${t.bacRef}` : ""}; PO ${po}.`],
+    supplier: has(fin.suppliers, 0, bid.bidder) ? null : [bid.bidder, t.commodity || t.category, String(bid.contact || "").split("\n")[0], bid.cipc || "",
+      bid.taxStatus === "Compliant" ? "Valid" : "None", bid.bbbee || "", "Active"],
+  };
 }
 
 /** Letter of award to the successful bidder. */

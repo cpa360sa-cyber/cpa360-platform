@@ -5,6 +5,7 @@ import {
   STAGES, CANCELLED, METHODS, CATEGORIES, BRIEFINGS, TAX_STATUSES, BID_OUTCOMES, PREF_SYSTEMS, RETURNABLES, TEMPLATES, OBJECTION_DAYS,
   stageName, stageIndex, nextStage, methodFor, methodByCode, prefSystemFor, evaluate, stageGate, newTender, defaultGoals, addDays,
   tenderNoticeHtml, openingRegisterHtml, evaluationReportHtml, awardLetterHtml,
+  purchaseOrderHtml, contractHtml, financeEntries, defaultRefs, CONTRACT_FORMS,
 } from "./tender-logic.js";
 
 const TABS = [
@@ -32,6 +33,22 @@ export function renderTenderCentre(strip, body, ctx) {
   const T = D.tenders;
   const bidsOf = (t) => T.bids.filter((b) => b.tenderId === t._id);
   const log = (t, what) => { t.activity = [...(t.activity || []), { at: new Date().toISOString(), what }]; };
+  const winnerOf = (t) => T.bids.find((b) => b._id === t.awardBidId);
+  const pendingFinance = (t) => { const w = winnerOf(t); if (!w || !D.finProc) return null; const e = financeEntries(t, w, D.finProc); return e.po || e.contract || e.supplier ? e : null; };
+  /* The award goes into Finance's registers: supplier (if new), purchase order, contract — never twice. */
+  async function sendToFinance(t) {
+    const e = pendingFinance(t);
+    if (!e) return 0;
+    const fin = D.finProc, done = [];
+    if (e.supplier) { fin.suppliers.push(e.supplier); done.push("supplier"); }
+    if (e.po) { fin.pos.push(e.po); done.push(`PO ${e.po[0]}`); }
+    if (e.contract) { fin.contracts.push(e.contract); done.push(`contract ${e.contract[0]}`); }
+    log(t, `Added to Finance & Procurement: ${done.join(", ")}`);
+    if (e.supplier) await ctx.commit("proc_suppliers");
+    if (e.po) await ctx.commit("proc_purchase_orders");
+    if (e.contract) await ctx.commit("fin_contracts");
+    return done.length;
+  }
   const save = async (withBids) => { await ctx.commit("tenders"); if (withBids) await ctx.commit("tender_bids"); };
   const stagePill = (code) => (code === CANCELLED ? h.pill("Cancelled", "critical")
     : h.pill(`${esc(code)} · ${esc(stageName(code))}`, code === "T11" ? "good" : ["T04", "T05", "T06", "T07", "T08"].includes(code) ? "warning" : "neutral"));
@@ -145,7 +162,10 @@ export function renderTenderCentre(strip, body, ctx) {
           <button class="btn" type="button" data-tc-doc="notice">Tender notice</button>
           ${si >= 4 ? `<button class="btn" type="button" data-tc-doc="opening">Bid opening register</button>` : ""}
           ${si >= 5 && bids.length ? `<button class="btn" type="button" data-tc-doc="evaluation">Evaluation report</button>` : ""}
-          ${winner && si >= 7 ? `<button class="btn" type="button" data-tc-doc="award">Letter of award</button>` : ""}
+          ${winner && si >= 7 ? `<button class="btn" type="button" data-tc-doc="award">Letter of award</button>
+            <button class="btn" type="button" data-tc-doc="po">Purchase order</button>
+            <button class="btn" type="button" data-tc-doc="contract">Contract (${esc((CONTRACT_FORMS[t.category] || CONTRACT_FORMS.Goods).code)})</button>` : ""}
+          ${ctx.canEdit && winner && si >= 8 && pendingFinance(t) ? `<button class="btn primary" type="button" data-tc-finance title="Adds the purchase order, contract and supplier to Finance & Procurement">Send to Finance</button>` : ""}
           ${ed && t.stage !== CANCELLED ? `<button class="btn danger" type="button" data-tc-cancel>Cancel tender</button>` : ""}
           ${ctx.canEdit && ["T01", "T02"].includes(t.stage) && !bids.length ? `<button class="btn danger" type="button" data-tc-delete>Delete draft</button>` : ""}
         </div>
@@ -173,7 +193,8 @@ export function renderTenderCentre(strip, body, ctx) {
           ${row("BAC resolution", t.bacRef ? `${esc(t.bacRef)} · ${esc(h.fmtDay(t.bacDate))}` : "")}
           ${row("Awarded to", winner ? `<b>${esc(winner.bidder)}</b> — ${h.fmtR(t.awardValue)} on ${esc(h.fmtDay(t.awardDate))}` : "")}
           ${row("Objection period ends", t.objectionEnds ? esc(h.fmtDay(t.objectionEnds)) : t.awardDate ? esc(h.fmtDay(addDays(t.awardDate, OBJECTION_DAYS))) : "")}
-          ${row("Contract / order", t.contractRef ? `${esc(t.contractRef)}${t.contractStart ? ` · ${esc(h.fmtDay(t.contractStart))}` : ""}${t.contractEnd ? ` to ${esc(h.fmtDay(t.contractEnd))}` : ""}` : "")}
+          ${row("Purchase order", t.poRef ? `<span class="mono">${esc(t.poRef)}</span>` : "")}
+          ${row("Contract", t.contractRef ? `<span class="mono">${esc(t.contractRef)}</span>${t.contractStart ? ` · ${esc(h.fmtDay(t.contractStart))}` : ""}${t.contractEnd ? ` to ${esc(h.fmtDay(t.contractEnd))}` : ""}` : "")}
         </dl></div>
         <div class="card"><div class="card-head"><h3>Specification</h3></div>
           <div style="white-space:pre-wrap;font-size:13px;">${esc(t.scope) || `<span class="muted">Not written yet.</span>`}</div>
@@ -222,6 +243,8 @@ export function renderTenderCentre(strip, body, ctx) {
     h.wireDocChips(body, [t, ...bids], (r) => (r === t ? `Tender pack — ${t.no}` : `Bid submission — ${r.bidder}`));
     const adv = body.querySelector("[data-tc-advance]");
     if (adv) adv.onclick = () => advance(t);
+    const fb = body.querySelector("[data-tc-finance]");
+    if (fb) fb.onclick = async () => { const n = await sendToFinance(t); await save(); ctx.rerender(); h.toast(n ? "Added to Finance & Procurement — see Purchase Orders and Contracts." : "Already in Finance & Procurement."); };
     const cn = body.querySelector("[data-tc-cancel]");
     if (cn) cn.onclick = () => h.openModal(`Cancel ${t.no}`, [
       { key: "why", label: "Reason (recorded on the file — e.g. no responsive bids, budget no longer available, need fell away)", type: "textarea", value: "", required: true },
@@ -243,16 +266,19 @@ export function renderTenderCentre(strip, body, ctx) {
         ev.rows.forEach((r) => { r.bid.outcome = !r.responsive ? "Non-responsive" : !r.passedFunc ? "Eliminated (functionality)" : r.rank === 1 ? "Recommended" : "Evaluated"; });
         withBids = true;
       }
-      if (to === "T08") {           // award: notify, start the objection period
+      if (to === "T08") {           // award: notify, start the objection period, number the PO and contract
         t.objectionEnds = t.objectionEnds || addDays(t.awardDate, OBJECTION_DAYS);
+        t.poRef ||= defaultRefs(t).po;
+        t.contractRef ||= defaultRefs(t).contract;
         bids.forEach((b) => { if (b._id === t.awardBidId) b.outcome = "Awarded"; else if (["Recommended", "Evaluated"].includes(b.outcome)) b.outcome = "Unsuccessful"; });
         withBids = true;
       }
       log(t, `Moved to ${to} · ${stageName(to)}`);
       t.stage = to;
       ctx.rerender();
-      save(withBids);
-      h.toast(`${t.no} is now at ${to} · ${stageName(to)}.`);
+      // signing the contract (T09) puts the PO, contract and supplier into Finance & Procurement
+      (to === "T09" ? sendToFinance(t) : Promise.resolve(0)).then((n) => save(withBids).then(() => { if (n) ctx.rerender(); }));
+      h.toast(`${t.no} is now at ${to} · ${stageName(to)}.${to === "T09" ? " The purchase order and contract are in Finance & Procurement." : ""}`);
     });
   }
 
@@ -322,14 +348,15 @@ export function renderTenderCentre(strip, body, ctx) {
           value: (() => { const r = evaluate(t, bids).ranked.find((x) => x.bid._id === t.awardBidId); return r ? `${r.rank}. ${r.bid.bidder} — ${h.fmtR(r.bid.price)}` : ""; })() },
         { key: "awardValue", label: "Award value incl. VAT (R)", type: "number", value: t.awardValue },
         { key: "awardDate", label: `Award date (objection period: ${OBJECTION_DAYS} days)`, type: "date", value: t.awardDate },
-        { key: "cref", label: "Contract / purchase order number", type: "text", value: t.contractRef },
+        { key: "poref", label: "Purchase order number", type: "text", value: t.poRef || (t.awardBidId ? defaultRefs(t).po : "") },
+        { key: "cref", label: "Contract number", type: "text", value: t.contractRef || (t.awardBidId ? defaultRefs(t).contract : "") },
         { key: "cstart", label: "Contract start", type: "date", value: t.contractStart },
         { key: "cend", label: "Contract end", type: "date", value: t.contractEnd },
       ], (o) => {
         const ranked = evaluate(t, bids).ranked, pick = ranked.find((r) => `${r.rank}. ${r.bid.bidder} — ${h.fmtR(r.bid.price)}` === o.award);
         Object.assign(t, { bscRef: o.bscRef, bscDate: o.bscDate, becDate: o.becDate, bacRef: o.bacRef, bacDate: o.bacDate, awardBidId: pick ? pick.bid._id : "",
           awardValue: num(o.awardValue) === "" && pick ? +pick.bid.price : num(o.awardValue), awardDate: o.awardDate,
-          objectionEnds: o.awardDate ? addDays(o.awardDate, OBJECTION_DAYS) : "", contractRef: o.cref, contractStart: o.cstart, contractEnd: o.cend });
+          objectionEnds: o.awardDate ? addDays(o.awardDate, OBJECTION_DAYS) : "", poRef: o.poref, contractRef: o.cref, contractStart: o.cstart, contractEnd: o.cend });
       }],
     };
     const [title, fields, apply] = groups[group];
@@ -374,7 +401,10 @@ export function renderTenderCentre(strip, body, ctx) {
   function printDoc(t, kind) {
     const bids = bidsOf(t), cpa = { name: D.cpa.name, reg: D.cpa.reg };
     const html = kind === "notice" ? tenderNoticeHtml(t, cpa) : kind === "opening" ? openingRegisterHtml(t, bids, cpa)
-      : kind === "evaluation" ? evaluationReportHtml(t, bids, cpa) : awardLetterHtml(t, T.bids.find((b) => b._id === t.awardBidId), cpa, ctx.signers());
+      : kind === "evaluation" ? evaluationReportHtml(t, bids, cpa)
+      : kind === "po" ? purchaseOrderHtml(t, winnerOf(t), cpa, ctx.signers())
+      : kind === "contract" ? contractHtml(t, winnerOf(t), cpa, ctx.signers())
+      : awardLetterHtml(t, winnerOf(t), cpa, ctx.signers());
     const w = window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
     if (!w) h.toast("Allow pop-ups to open the document.", true);
   }
@@ -392,7 +422,7 @@ export function renderTenderCentre(strip, body, ctx) {
       <div class="table-wrap" style="margin-top:18px;"><table><thead><tr><th>Tender no.</th><th>Description</th><th>Awarded to</th><th class="num">Value</th><th>Award date</th><th>Objections until</th><th>Contract</th><th>Stage</th><th></th></tr></thead><tbody>
       ${rows.map((t) => { const w = T.bids.find((b) => b._id === t.awardBidId); return `<tr><td class="mono">${esc(t.no)}</td><td style="font-weight:600;">${esc(t.title)}</td><td>${esc(w ? w.bidder : "")}</td>
         <td class="num mono">${h.fmtR(t.awardValue)}</td><td class="mono">${esc(h.fmtDay(t.awardDate))}</td><td class="mono">${esc(h.fmtDay(t.objectionEnds))}</td>
-        <td class="mono">${esc(t.contractRef)}${t.contractEnd ? `<div class="hint">to ${esc(h.fmtDay(t.contractEnd))}</div>` : ""}</td><td>${stagePill(t.stage)}</td>
+        <td class="mono">${esc(t.contractRef)}${t.poRef ? `<div class="hint">PO ${esc(t.poRef)}</div>` : ""}${t.contractEnd ? `<div class="hint">to ${esc(h.fmtDay(t.contractEnd))}</div>` : ""}</td><td>${stagePill(t.stage)}</td>
         <td><button type="button" class="btn small" data-tc-open="${esc(t._id)}">Open</button></td></tr>`; }).join("")
         || `<tr><td colspan="9" class="muted">No awards yet.</td></tr>`}</tbody></table></div>`;
     body.querySelectorAll("[data-tc-open]").forEach((b) => (b.onclick = () => { state.open = b.dataset.tcOpen; ctx.setSubtab("register"); ctx.rerender(); }));

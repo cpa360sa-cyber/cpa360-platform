@@ -6656,7 +6656,7 @@ function renderTenders() {
   renderTenderCentre($("tenders-subtabs"), $("tenders-body"), {
     data: () => DATA, canEdit: CAN_EDIT, commit, rerender: () => renderCurrent(),
     subtab: () => SUBTAB.tenders, setSubtab: (id) => { SUBTAB.tenders = id; },
-    signers: () => ({ chair: chairName(), secretary: secName() }),
+    signers: () => ({ chair: chairName(), secretary: secName(), treasurer: signerName(/treasur/i, /assistant|deputy/i) }),
     h: { esc, statTile, statusPill, pill, toast, fmtR, fmtDay, openModal, confirmModal, docChip, wireDocChips, mountRegister, subtabStrip, wireSubtabs },
   });
 }

@@ -365,7 +365,7 @@ export async function loadOrg(orgId) {
         closingAt: r.closing_at || "", closingVenue: r.closing_venue || "", validityDays: num(r.validity_days) || 90, stage: r.stage || "T01",
         bscRef: r.bsc_ref || "", bscDate: r.bsc_date || "", becDate: r.bec_date || "", bacRef: r.bac_ref || "", bacDate: r.bac_date || "",
         awardBidId: r.award_bid_id || "", awardValue: r.award_value == null ? "" : num(r.award_value), awardDate: r.award_date || "",
-        objectionEnds: r.objection_ends || "", contractRef: r.contract_ref || "", contractStart: r.contract_start || "", contractEnd: r.contract_end || "",
+        objectionEnds: r.objection_ends || "", poRef: r.po_ref || "", contractRef: r.contract_ref || "", contractStart: r.contract_start || "", contractEnd: r.contract_end || "",
         delivery: r.delivery || "", enquiries: r.enquiries || "",
         requirements: Array.isArray(r.requirements) ? r.requirements : [], funcCriteria: Array.isArray(r.func_criteria) ? r.func_criteria : [],
         goals: Array.isArray(r.goals) ? r.goals : [], activity: Array.isArray(r.activity) ? r.activity : [], notes: r.notes || "",
@@ -936,7 +936,7 @@ export async function saveSection(orgId, section, D) {
         closing_at: nn(t.closingAt), closing_venue: nn(t.closingVenue), validity_days: Math.round(num(t.validityDays)) || 90, stage: t.stage || "T01",
         bsc_ref: nn(t.bscRef), bsc_date: nn(t.bscDate), bec_date: nn(t.becDate), bac_ref: nn(t.bacRef), bac_date: nn(t.bacDate),
         award_bid_id: nn(t.awardBidId), award_value: t.awardValue === "" || t.awardValue == null ? null : num(t.awardValue), award_date: nn(t.awardDate),
-        objection_ends: nn(t.objectionEnds), contract_ref: nn(t.contractRef), contract_start: nn(t.contractStart), contract_end: nn(t.contractEnd),
+        objection_ends: nn(t.objectionEnds), po_ref: nn(t.poRef), contract_ref: nn(t.contractRef), contract_start: nn(t.contractStart), contract_end: nn(t.contractEnd),
         delivery: nn(t.delivery), enquiries: nn(t.enquiries),
         requirements: t.requirements || [], func_criteria: t.funcCriteria || [], goals: t.goals || [], activity: t.activity || [], notes: nn(t.notes), sort: i,
       }));
