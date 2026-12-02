@@ -280,10 +280,7 @@ export async function loadOrg(orgId) {
       movable: (movable || []).map((r) => tagArr([r.asset_class, num(r.item_count), r.condition || "",
         r.category || "", r.asset_no || "", r.make || "", r.model || "", r.serial_no || "", r.location || "", r.custodian || "",
         r.purchase_date || "", r.cost == null ? "" : num(r.cost), r.supplier || "", r.warranty_until || "", r.status || "", r.notes || ""], r)),
-      permits: (permits || []).map((r) => tagArr([r.name, r.valid_until || "", r.status,
-        r.commodity || "Other", r.applicant_name || "", r.applicant_email || "", r.site_ref || "",
-        r.species || "", r.quantity || "", r.purpose || "", r.workflow_stage || "Not Started",
-        r.permit_number || "", r.decision_notes || "", r.email_sent_at || ""], r)),
+      permits: (permits || []).map((r) => tagArr(permitArr(r), r)),
       infrastructure: (infra || []).map((r) => tagArr(
         [r.name, r.itype, r.location || "", num(r.install_year), num(r.value), r.condition, r.status, r.notes || ""], r)),
       maintenance: (maint || []).map((r) => tagArr(
@@ -559,6 +556,68 @@ export async function sendPermitEmail({ orgId, to, subject, html, filename, file
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(out.error || `send failed (${res.status})`);
   return out;
+}
+
+/* ------------------------------------------------ permits & licences --- *
+ * A permit row is a positional array (see permits.js → P for the index of every field). */
+export function permitArr(r) {
+  return [r.name || "", r.valid_until || "", r.status || "Not Started",
+    r.commodity || "Other", r.applicant_name || "", r.applicant_email || "", r.site_ref || "",
+    r.species || "", r.quantity || "", r.purpose || "", r.workflow_stage || "Not Started",
+    r.permit_number || "", r.decision_notes || "", r.email_sent_at || "",
+    r.direction || "Issued", r.permit_type || "", r.application_ref || "", r.submitted_via || "", r.submitted_at || "",
+    r.applicant_type || "", r.applicant_phone || "", r.applicant_id_masked || "", r.company_name || "", r.member_ref || "",
+    r.valid_from || "", r.valid_to || "", r.fee_amount == null ? "" : num(r.fee_amount), r.fee_status || "",
+    r.receipt_no || "", r.paid_on || "", r.conditions || "", r.issued_on || "", r.decided_on || "", r.decided_by || "",
+    r.inspection_date || "", r.inspection_notes || "", r.inspector || "", r.renewal_of || "", r.location_detail || "",
+    r.method_statement || "", r.transport || "", r.buyer || "", r.issuing_authority || "", r.responsible || ""];
+}
+/** Permits added since the page loaded (online applications) — appended to D.assets.permits and marked as
+ *  loaded, so they show at once and a later save treats them like any other row. Returns how many were new. */
+export async function mergeNewPermits(orgId, D) {
+  const { data, error } = await supabase.from("permits").select("*").eq("org_id", orgId).order("submitted_at", { ascending: true });
+  if (error) throw error;
+  const have = new Set((D.assets.permits || []).map((r) => r._id));
+  let added = 0;
+  for (const r of data || []) {
+    if (have.has(r.id)) continue;
+    const arr = permitArr(r);
+    arr._id = r.id;
+    Object.defineProperty(arr, "_orig", { value: JSON.stringify(arr), writable: true, configurable: true, enumerable: false });
+    if (D._seen) D._seen.add(r.id);
+    D.assets.permits.push(arr);
+    added++;
+  }
+  return added;
+}
+export async function listPermitTypes(orgId) {
+  const { data, error } = await supabase.from("permit_types").select("*").eq("org_id", orgId).order("sort");
+  if (error) throw error;
+  return data || [];
+}
+export async function savePermitType(orgId, t) {
+  const body = { name: t.name, kind: t.kind, prefix: t.prefix, description: nn(t.description), item_label: t.item_label, qty_label: t.qty_label,
+    fee: num(t.fee), validity_days: Math.max(1, Math.round(num(t.validity_days)) || 1), requires_inspection: !!t.requires_inspection,
+    online: !!t.online, active: !!t.active, conditions: nn(t.conditions), sort: Math.round(num(t.sort)) || 0, updated_at: new Date().toISOString() };
+  const q = t.id ? supabase.from("permit_types").update(body).eq("id", t.id) : supabase.from("permit_types").insert({ ...body, org_id: orgId });
+  const { error } = await q;
+  if (error) throw error;
+}
+export async function deletePermitType(id) {
+  const { error } = await supabase.from("permit_types").delete().eq("id", id);
+  if (error) throw error;
+}
+export async function listPermitEvents(permitId) {
+  const { data, error } = await supabase.from("permit_events").select("*").eq("permit_id", permitId).order("at", { ascending: false }).limit(200);
+  if (error) throw error;
+  return data || [];
+}
+export async function addPermitEvent(orgId, permitId, ev) {
+  const { data: { user } } = await supabase.auth.getUser();
+  const by = (user && (user.user_metadata?.full_name || user.email)) || null;
+  const { error } = await supabase.from("permit_events").insert({ org_id: orgId, permit_id: permitId, kind: ev.kind, title: ev.title,
+    detail: nn(ev.detail), quantity: nn(ev.quantity), by_name: by });
+  if (error) throw error;
 }
 
 export async function markPermitEmailed(permitId) {
@@ -998,10 +1057,16 @@ export async function saveSection(orgId, section, D) {
       }));
     case "permits":
       return reconcile("permits", orgId, D.assets.permits, (r, i) => ({
-        name: r[0], valid_until: nn(r[1]), status: r[2],
+        name: r[0], valid_until: nn(r[1]), status: r[2] || "Not Started",
         commodity: r[3] || "Other", applicant_name: nn(r[4]), applicant_email: nn(r[5]), site_ref: nn(r[6]),
         species: nn(r[7]), quantity: nn(r[8]), purpose: nn(r[9]), workflow_stage: r[10] || "Not Started",
         permit_number: nn(r[11]), decision_notes: nn(r[12]),
+        direction: r[14] || "Issued", permit_type: nn(r[15]), application_ref: nn(r[16]), submitted_via: nn(r[17]), submitted_at: nn(r[18]),
+        applicant_type: nn(r[19]), applicant_phone: nn(r[20]), applicant_id_masked: nn(r[21]), company_name: nn(r[22]), member_ref: nn(r[23]),
+        valid_from: nn(r[24]), valid_to: nn(r[25]), fee_amount: r[26] === "" || r[26] == null ? null : num(r[26]), fee_status: nn(r[27]),
+        receipt_no: nn(r[28]), paid_on: nn(r[29]), conditions: nn(r[30]), issued_on: nn(r[31]), decided_on: nn(r[32]), decided_by: nn(r[33]),
+        inspection_date: nn(r[34]), inspection_notes: nn(r[35]), inspector: nn(r[36]), renewal_of: nn(r[37]), location_detail: nn(r[38]),
+        method_statement: nn(r[39]), transport: nn(r[40]), buyer: nn(r[41]), issuing_authority: nn(r[42]), responsible: nn(r[43]),
         sort: i,
       }));
     case "infrastructure":

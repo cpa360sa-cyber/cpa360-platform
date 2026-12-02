@@ -24,6 +24,7 @@ import { openIdIntake } from "./id-intake.js";
 import { renderFamilyTrees } from "./family-trees.js";
 import { renderIntake } from "./intake.js";
 import { openBirthdayPoster } from "./birthday-poster-ui.js";
+import { renderPermitsTab, heldStatus, isHeld } from "./permits.js";
 import { openReminderDialog } from "./birthday-reminder-ui.js";
 import { posterDoneToday, markPosterDone } from "./birthday-reminder.js";
 import { initDashLayout } from "./dash-layout.js";
@@ -804,7 +805,7 @@ function mountRegister(host, cfg) {
     const on = bulk.filter.size < distinctVals.length;
     tools.push(`<button class="btn${on ? " active" : ""}" data-reg-filter type="button">Filter${on ? ` · ${bulk.filter.size}/${distinctVals.length}` : ""}</button>`);
   }
-  if (CAN_EDIT) tools.push(`<button class="btn" data-reg-manage type="button">Manage</button>`);
+  if (CAN_EDIT && !cfg.noManage) tools.push(`<button class="btn" data-reg-manage type="button">${esc(cfg.manageLabel || "Manage")}</button>`);
   if (CAN_EDIT && cfg.extraTools) tools.push(...cfg.extraTools);
   if (canDelete) tools.push(`<button class="btn danger" data-reg-delsel type="button"${selectedCount ? "" : " disabled"}>Delete selected${selectedCount ? ` (${selectedCount})` : ""}</button>`);
 
@@ -880,7 +881,7 @@ function mountRegister(host, cfg) {
       const ids = new Set([...bulk.selected].filter((id) => rows.some((r) => String(rid(r)) === id)));
       if (!ids.size) return;
       confirmModal(`Delete ${ids.size} selected record${ids.size > 1 ? "s" : ""}? This can't be undone.`, () => {
-        const arr = cfg.rows();
+        const arr = cfg.store ? cfg.store() : cfg.rows();   // cfg.store: the real array, when rows() is a filtered/sorted view of it
         for (let i = arr.length - 1; i >= 0; i--) { if (ids.has(String(rid(arr[i])))) arr.splice(i, 1); }
         ids.forEach((id) => bulk.selected.delete(id));
         commit(cfg.section);   // commit() re-renders internally once the save round-trips
@@ -1111,21 +1112,8 @@ function editAssetRow(r) {
   const cfg = ASSET_EDITOR();
   openModal("Edit asset — " + (r[4] || r[0] || ""), cfg.fields(r), (o) => { cfg.write(r, o); renderCurrent(); commit(cfg.section); });
 }
-/* ============ Timber Permit workflow (Permits & Licences) ============
-   A permit row can carry an optional application→verification→issuance
-   workflow, used when commodity = "Timber" (water use / grazing /
-   environmental permits just ignore these fields and behave exactly as
-   before). Modelled on the real DFFE "Application for a Licence Regarding
-   Protected/Indigenous Trees" (National Forests Act 84 of 1998) structure —
-   applicant particulars, site description, species/quantity table, method
-   statement, attachments checklist, declaration, office-use verification —
-   but generated as the CPA's OWN internal permit, not a government form:
-   it explicitly does not replace any statutory licence the applicant may
-   still need. */
-const PERMIT_COMMODITIES = ["Other", "Timber", "Water Use", "Grazing", "Environmental"];
-const PERMIT_STAGES = ["Not Started", "Form Downloaded", "Application Submitted", "Under Verification", "Approved", "Rejected", "Issued"];
-const PERMIT_PURPOSES = ["Commercial sale", "Own use", "Land clearing", "Other"];
-
+/* ============ Branded documents (permits, letters, certificates) ============
+   Shared by Permits & Licences (permits.js) and other printable documents. */
 function downloadFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime + ";charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -1174,77 +1162,6 @@ ${bodyHtml}
 ${DATA.cpa.brandFooter ? esc(DATA.cpa.brandFooter) + " &middot; " : ""}${esc(foot == null ? PERMIT_FOOT : foot)}</div>
 </body></html>`;
 }
-function nextPermitNumber() {
-  const yr = new Date().getFullYear();
-  const nums = (DATA.assets.permits || [])
-    .filter((p) => p[11] && p[11].startsWith(`TMB-${yr}-`))
-    .map((p) => +p[11].split("-")[2] || 0);
-  return `TMB-${yr}-${String(Math.max(0, ...nums) + 1).padStart(3, "0")}`;
-}
-function permitApplicationBodyHtml(r) {
-  const field = (label, val) => `<tr><td style="width:36%;font-weight:600;">${esc(label)}</td><td>${val ? esc(val) : '<span class="fill">________________________________</span>'}</td></tr>`;
-  return `
-<p class="warn"><b>Please read carefully.</b> This is ${esc(DATA.cpa.name || "the CPA")}'s own internal permit application for
-harvesting timber on its communal land. Completing and lodging this form does <b>not</b> exempt the applicant from any
-licence required under the National Forests Act, 84 of 1998, or other legislation (e.g. NEMA, provincial permits) — the
-applicant remains solely responsible for their own statutory compliance.</p>
-
-<h2>A &nbsp;Particulars of Applicant</h2>
-<table>
-  ${field("Full name of applicant", r[4])}
-  ${field("ID or passport number", "")}
-  ${field("Postal address", "")}
-  ${field("Physical address", "")}
-  ${field("E-mail address", r[5])}
-  ${field("Telephone / cellular number", "")}
-  ${field("Are you a CPA member, or a representative/contractor acting for one?", "")}
-</table>
-
-<h2>B &nbsp;Site &amp; Harvesting Details</h2>
-<table>
-  ${field("Portion / site reference", r[6])}
-  ${field("Nearest town or village", "")}
-  ${field("Period for which the permit is required (from &ndash; to)", r[1])}
-  ${field("Purpose of harvesting", r[9])}
-</table>
-
-<h2>C &nbsp;Timber Species &amp; Quantity</h2>
-<p class="note">Add rows or attach a separate schedule if the space below is not sufficient.</p>
-<table>
-  <tr><th>No.</th><th>Species (scientific / common name)</th><th>Quantity (estimated volume / number of trees or logs)</th><th>Condition</th></tr>
-  ${[1, 2, 3, 4].map((n) => `<tr><td>${n}</td><td>${n === 1 && r[7] ? esc(r[7]) : "&nbsp;"}</td><td>${n === 1 && r[8] ? esc(r[8]) : "&nbsp;"}</td><td>&nbsp;</td></tr>`).join("")}
-</table>
-
-<h2>D &nbsp;Method Statement</h2>
-<p>How will the harvesting/felling be carried out (method, equipment, timing)?</p>
-<p class="fill">_____________________________________________________________________________________</p>
-<p>Transport arrangements from the harvesting site to its destination:</p>
-<p class="fill">_____________________________________________________________________________________</p>
-<p>If for sale — buyer/purchaser name, address and contact details:</p>
-<p class="fill">_____________________________________________________________________________________</p>
-
-<h2>E &nbsp;Attachments</h2>
-<table>
-  <tr><td style="width:80%;">Certified copy of applicant's ID or passport</td><td>Yes&nbsp;&#9744;&nbsp;&nbsp;No&nbsp;&#9744;</td></tr>
-  <tr><td>Proof of CPA membership, or authorisation to act as a representative/contractor</td><td>Yes&nbsp;&#9744;&nbsp;&nbsp;No&nbsp;&#9744;</td></tr>
-  <tr><td>Site map / GPS coordinates of the harvesting area</td><td>Yes&nbsp;&#9744;&nbsp;&nbsp;No&nbsp;&#9744;</td></tr>
-  <tr><td>Any National Forests Act (or other statutory) licence already obtained, or proof an application has been lodged</td><td>Yes&nbsp;&#9744;&nbsp;&nbsp;No&nbsp;&#9744;</td></tr>
-  <tr><td>List of buyers/retailers, if the timber is being sold</td><td>Yes&nbsp;&#9744;&nbsp;&nbsp;No&nbsp;&#9744;</td></tr>
-</table>
-
-<h2>Declaration by Applicant</h2>
-<p>I, the undersigned, declare that all particulars furnished in this application are true and correct, and confirm that I
-remain responsible for obtaining any licence required by law before commencing any harvesting activity.</p>
-<table class="sig"><tr><th>Signature</th><th>Full name</th><th>Date</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></table>
-
-<h2>For CPA use only &mdash; Verification</h2>
-<table class="sig">
-  <tr><th>Received by</th><th>Date received</th><th>Recommended? (Y/N)</th></tr>
-  <tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
-  <tr><th>Approved/rejected by (EXCO / Land Committee)</th><th>Decision</th><th>Date</th></tr>
-  <tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
-</table>`;
-}
 /* Chairperson / Secretary signatures (Brand Box → Signatures). Printed names come from the
    Governance office-bearers register. */
 const sigImg = (which, h = 40) => {
@@ -1255,36 +1172,6 @@ const signerName = (re, notRe) => { const c = (DATA.committee || []).find((x) =>
 const chairName = () => signerName(/chair/i, /vice|deputy/i);
 const secName = () => signerName(/secretar/i, /assistant|deputy/i);
 const sigCell = (which) => `${sigImg(which)}<div style="font-size:8pt;color:#555;">${esc(which === "chair" ? chairName() : secName())}</div>`;
-function permitCertificateBodyHtml(r) {
-  const validRange = r[1] ? "Until " + esc(r[1]) : "—";
-  return `
-<div class="cert">
-  <h1>Timber Harvesting Permit</h1>
-  <div class="no">Permit No. ${esc(r[11] || "")}</div>
-  <p>This permit is issued by <b>${esc(DATA.cpa.name || "the CPA")}</b> to:</p>
-  <table>
-    <tr><td style="width:36%;font-weight:600;">Holder</td><td>${esc(r[4] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Contact</td><td>${esc(r[5] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Site / portion</td><td>${esc(r[6] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Species authorised</td><td>${esc(r[7] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Quantity authorised</td><td>${esc(r[8] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Purpose</td><td>${esc(r[9] || "")}</td></tr>
-    <tr><td style="font-weight:600;">Valid</td><td>${validRange}</td></tr>
-  </table>
-  <h2 style="margin-top:14pt;">Conditions</h2>
-  <ol>
-    <li>This permit is issued under ${esc(DATA.cpa.name || "the CPA")}'s own institutional governance and land-allocation
-      authority. It does <b>not</b> constitute, and does not replace, any licence required under the National Forests Act,
-      84 of 1998, or any other applicable legislation — the holder remains solely responsible for obtaining any such
-      statutory licence before commencing harvesting.</li>
-    <li>Harvesting is confined strictly to the species, quantity and site specified above.</li>
-    <li>This permit may be suspended or revoked by ${esc(DATA.cpa.name || "the CPA")} for breach of its conditions.</li>
-    ${r[12] ? `<li>${esc(r[12])}</li>` : ""}
-  </ol>
-  <table class="sig" style="margin-top:16pt;"><tr><th>Signature</th><th>Name</th><th>Capacity</th><th>Date issued</th></tr>
-    <tr><td>${sigImg("chair")}&nbsp;</td><td>${esc(chairName())}&nbsp;</td><td>Chairperson, EXCO / Land Committee</td><td>${esc(fmtDay(isoDay(new Date())))}</td></tr></table>
-</div>`;
-}
 function printHtmlDoc(title, bodyHtml) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${permitDocCss()}</style></head>
     <body>${bodyHtml}</body></html>`;
@@ -1294,77 +1181,8 @@ function printHtmlDoc(title, bodyHtml) {
   w.opener = null;
   w.addEventListener("load", () => { w.print(); setTimeout(() => URL.revokeObjectURL(url), 4000); });
 }
-function downloadPermitApplication(r) {
-  const html = permitDocShell("Timber Harvesting Permit Application", DATA.cpa.name || "", permitApplicationBodyHtml(r));
-  downloadFile(`Timber-Permit-Application-${(r[4] || r[0] || "form").replace(/[^\w\- ]+/g, "_")}.doc`, html, "application/msword");
-  if (r.__index != null && (DATA.assets.permits[r.__index][10] === "Not Started")) {
-    DATA.assets.permits[r.__index][10] = "Form Downloaded";
-    commit("permits");
-  }
-}
-function downloadPermitCertificate(r, asPrint) {
-  const bodyHtml = permitCertificateBodyHtml(r);
-  if (asPrint) { printHtmlDoc(`Permit ${r[11] || ""}`, bodyHtml); return; }
-  const html = permitDocShell("Timber Harvesting Permit", `Permit ${r[11] || ""}`, bodyHtml);
-  downloadFile(`Timber-Permit-${(r[11] || r[4] || "certificate").replace(/[^\w\- ]+/g, "_")}.doc`, html, "application/msword");
-}
-function issuePermit(idx) {
-  const r = DATA.assets.permits[idx];
-  if (!r[11]) r[11] = nextPermitNumber();
-  r[10] = "Issued"; r[2] = "Valid";
-  if (!r[1]) r[1] = "";
-  commit("permits");
-  toast(`Permit ${r[11]} issued.`);
-  downloadPermitCertificate(r, false);
-}
-async function emailPermitToApplicant(idx) {
-  const r = DATA.assets.permits[idx];
-  if (!(r[5] || "").trim()) { toast("Add the applicant's e-mail address first (Manage → edit this row).", true); return; }
-  const bodyHtml = permitCertificateBodyHtml(r);
-  const html = permitDocShell("Timber Harvesting Permit", `Permit ${r[11] || ""}`, bodyHtml);
-  toast("Sending…");
-  try {
-    await repo.sendPermitEmail({
-      orgId, to: r[5], subject: `${DATA.cpa.name || "CPA360"} — Timber Harvesting Permit ${r[11] || ""}`,
-      html: `<p>Dear ${esc(r[4] || "Applicant")},</p><p>Please find attached your timber harvesting permit, ${esc(r[11] || "")}.</p>${bodyHtml}`,
-      filename: `Timber-Permit-${r[11] || ""}.doc`,
-      fileBase64: btoa(unescape(encodeURIComponent(html))),
-    });
-    await repo.markPermitEmailed(r._id);
-    r[13] = new Date().toISOString();
-    toast(`Permit emailed to ${r[5]}.`);
-    renderCurrent();
-  } catch (e) {
-    toast("Couldn't send: " + (e.message || e), true);
-  }
-}
-function editPermits() {
-  listEditor({
-    title: "Permits & licences", arr: DATA.assets.permits, section: "permits",
-    rowLabel: (r) => `${r[0] || "—"} — ${r[2]}`,
-    blank: () => ["", "", "Not Started", "Other", "", "", "", "", "", "", "Not Started", "", "", ""],
-    fields: (r) => [
-      { key: "name", label: "Permit / licence", type: "text", value: r[0], required: true },
-      { key: "commodity", label: "Commodity", type: "select", options: PERMIT_COMMODITIES, value: r[3] || "Other" },
-      { key: "valid", label: "Valid until (or period, e.g. \"12 months\")", type: "text", value: r[1] },
-      { key: "status", label: "Status", type: "select", options: ["Valid", "Expiring Soon", "Under Renewal", "Not Started"], value: r[2] },
-      { key: "applicantName", label: "Applicant name", type: "text", value: r[4] },
-      { key: "applicantEmail", label: "Applicant e-mail (for the issued permit)", type: "text", value: r[5] },
-      { key: "siteRef", label: "Site / portion reference", type: "text", value: r[6] },
-      { key: "species", label: "Species", type: "text", value: r[7] },
-      { key: "quantity", label: "Quantity", type: "text", value: r[8] },
-      { key: "purpose", label: "Purpose", type: "select", options: ["", ...PERMIT_PURPOSES], value: r[9] },
-      { key: "stage", label: "Workflow stage", type: "select", options: PERMIT_STAGES, value: r[10] || "Not Started" },
-      { key: "permitNo", label: "Permit number (auto-assigned on issue if left blank)", type: "text", value: r[11] },
-      { key: "decision", label: "Decision / verification notes", type: "textarea", value: r[12] },
-    ],
-    write: (r, o) => {
-      r[0] = o.name; r[1] = o.valid; r[2] = o.status; r[3] = o.commodity;
-      r[4] = o.applicantName; r[5] = o.applicantEmail; r[6] = o.siteRef; r[7] = o.species; r[8] = o.quantity;
-      r[9] = o.purpose; r[10] = o.stage; r[11] = o.permitNo; r[12] = o.decision;
-    },
-  });
-}
+/* Permits & Licences now live in permits.js; the old "Edit permits" shortcut opens that tab. */
+function editPermits() { SUBTAB.assets = "permits"; location.hash = "#/v/assets"; renderCurrent(); }
 function editFinanceFigures() {
   const f = DATA.finance;
   openModal("Finance figures", [
@@ -4701,7 +4519,7 @@ const ASSET_TABS = [
   { id: "parcels", label: "Land Parcels" },
   { id: "allocations", label: "Allocations" },
   { id: "leases", label: "Leases" },
-  { id: "permits", label: "Permits" },
+  { id: "permits", label: "Permits & Licences" },
   { id: "infrastructure", label: "Infrastructure" },
   { id: "register", label: "Asset Register" },
   { id: "maintenance", label: "Maintenance" },
@@ -4777,61 +4595,32 @@ function renderAssetLeases(host) {
     manage: editLeases,
   });
 }
-function permitActionsHtml(r, idx) {
-  const stage = r[10] || "Not Started";
-  const btns = [];
-  if ((r[3] || "Other") === "Timber") {
-    btns.push(`<button type="button" class="btn small" data-permit-app="${idx}">Application form</button>`);
-    if (stage === "Under Verification" || stage === "Application Submitted") {
-      btns.push(`<button type="button" class="btn small good" data-permit-issue="${idx}">Approve &amp; issue</button>`);
-    }
-    if (stage === "Issued") {
-      btns.push(`<button type="button" class="btn small" data-permit-cert="${idx}">Certificate (Word)</button>`);
-      btns.push(`<button type="button" class="btn small" data-permit-print="${idx}">Print / PDF</button>`);
-      btns.push(`<button type="button" class="btn small${r[13] ? " active" : ""}" data-permit-email="${idx}">${r[13] ? "Re-email" : "Email applicant"}</button>`);
-    }
-  }
-  return `<span style="display:flex;flex-wrap:wrap;gap:4px;">${btns.join("")}</span>`;
-}
-function renderAssetPermits(host) {
-  const p = DATA.assets.permits;
-  const timber = p.filter((r) => (r[3] || "Other") === "Timber");
-  const pending = timber.filter((r) => ["Application Submitted", "Under Verification"].includes(r[10])).length;
-  const issued = timber.filter((r) => r[10] === "Issued").length;
-  mountRegister(host, {
-    title: "Permits & Licences", importKey: "permits",
-    hint: "Water use, grazing, environmental and other regulatory authorisations — plus the full Timber permit application-to-issuance workflow.",
-    stats: timber.length ? () => [
-      statTile("Timber permits", timber.length, "Total on record", ""),
-      statTile("Awaiting verification", pending, "Applications to review", pending ? "warning" : "good"),
-      statTile("Issued", issued, "Active timber permits", ""),
-      statTile("Docs attached", timber.filter((r) => docCount("permit-application", r._id)).length, "Application forms uploaded", ""),
-    ] : null,
-    columns: [{ label: "Permit / licence" }, { label: "Commodity" }, { label: "Applicant" }, { label: "Valid until" }, { label: "Stage" }, { label: "Status" }, { label: "Docs" }, { label: "Actions" }],
-    rows: () => p,
-    empty: "No permits recorded.",
-    cell: (r) => [
-      `<span style="font-weight:600;">${esc(r[0] || r[11] || "—")}</span>`,
-      esc(r[3] || "Other"),
-      esc(r[4] || "—"),
-      `<span class="mono">${esc(r[1])}</span>`,
-      `<span class="pill">${esc(r[10] || "Not Started")}</span>`,
-      statusPill(r[2]),
-      docChip("permit-application", r._id, "Application documents"),
-      permitActionsHtml(r, p.indexOf(r)),
-    ],
-    manage: editPermits,
-  });
-  wireDocChips(host, p, (r) => r[0] || r[4] || "Permit");
-  host.querySelectorAll("[data-permit-app]").forEach((b) => (b.onclick = () => {
-    const idx = +b.dataset.permitApp;
-    p[idx].__index = idx;
-    downloadPermitApplication(p[idx]);
-  }));
-  host.querySelectorAll("[data-permit-issue]").forEach((b) => (b.onclick = () => issuePermit(+b.dataset.permitIssue)));
-  host.querySelectorAll("[data-permit-cert]").forEach((b) => (b.onclick = () => downloadPermitCertificate(p[+b.dataset.permitCert], false)));
-  host.querySelectorAll("[data-permit-print]").forEach((b) => (b.onclick = () => downloadPermitCertificate(p[+b.dataset.permitPrint], true)));
-  host.querySelectorAll("[data-permit-email]").forEach((b) => (b.onclick = () => emailPermitToApplicant(+b.dataset.permitEmail)));
+/* Permits & Licences → permits.js (applications, case files, issuing, licences the CPA holds). */
+function renderAssetPermits(host) { renderPermitsTab(host, permitCtx()); }
+function permitCtx() {
+  return {
+    DATA, orgId, CAN_EDIT, SUBTAB, repo, esc, toast, pill, statusPill, statTile, fmtR, fmtDay,
+    govModal, openModal, confirmModal, mountRegister, docChip, wireDocChips, qrSvg, waNumber,
+    printHtmlDoc, downloadFile, permitDocShell, sigImg, chairName,
+    canFinance: BASE_EDIT && ROLE !== "member",
+    commit: (section) => commit(section),
+    myName: () => "",
+    emailCertificate: async (r, bodyHtml) => {
+      const title = `${r[15] || "Permit"} ${r[11] || ""}`.trim();
+      toast("Sending…");
+      try {
+        await repo.sendPermitEmail({
+          orgId, to: r[5], subject: `${DATA.cpa.name || "CPA360"} — ${title}`,
+          html: `<p>Dear ${esc(r[4] || "Applicant")},</p><p>Please find your permit ${esc(r[11] || "")} attached.</p>${bodyHtml}`,
+          filename: `${title.replace(/[^\w\- ]+/g, "_")}.doc`,
+          fileBase64: btoa(unescape(encodeURIComponent(permitDocShell(title, DATA.cpa.name || "", bodyHtml, "")))),
+        });
+        await repo.markPermitEmailed(r._id);
+        r[13] = new Date().toISOString();
+        toast(`Permit emailed to ${r[5]}.`);
+      } catch (e) { toast("Couldn't send: " + (e.message || e), true); throw e; }
+    },
+  };
 }
 const INFRA_TYPES = ["Water", "Roads", "Buildings", "Fencing", "Energy", "Other"];
 const CONDITIONS = ["Good", "Fair", "Poor", "Non-functional"];
@@ -6383,10 +6172,10 @@ const AUTO_SCORE_RULES = {
       return { ratio: done / c.length, detail: `${done}/${c.length} statutory calendar item(s) done` };
     },
     "Regulatory permits current": (D) => {
-      const p = D.assets.permits || [];
-      if (!p.length) return { ratio: 0, detail: "No permits recorded" };
-      const valid = p.filter((r) => r[2] === "Valid").length;
-      return { ratio: valid / p.length, detail: `${valid}/${p.length} permit(s) valid` };
+      const p = (D.assets.permits || []).filter(isHeld);
+      if (!p.length) return { ratio: 0, detail: "No licences recorded (Land & Assets → Permits & Licences → Licences we hold)" };
+      const valid = p.filter((r) => ["Valid", "Expiring Soon"].includes(heldStatus(r))).length;
+      return { ratio: valid / p.length, detail: `${valid}/${p.length} licence(s) the CPA holds are current` };
     },
     "Reporting to DALRRD": (D) => {
       // the Gov. Reports register is the source of truth once the CPA uses it
@@ -7093,11 +6882,15 @@ const IMPORT = {
   },
   permits: {
     title: "permits", section: "permits", arr: () => DATA.assets.permits,
-    targets: [{ k: "name", label: "Permit / license", required: true }, { k: "valid", label: "Valid until" }, { k: "status", label: "Status" },
-      { k: "commodity", label: "Commodity" }, { k: "applicantName", label: "Applicant name" }, { k: "applicantEmail", label: "Applicant e-mail" },
-      { k: "siteRef", label: "Site / portion" }, { k: "species", label: "Species" }, { k: "quantity", label: "Quantity" }, { k: "purpose", label: "Purpose" }],
-    make: (v) => [v.name, v.valid || "", v.status || "Valid", v.commodity || "Other", v.applicantName || "", v.applicantEmail || "",
-      v.siteRef || "", v.species || "", v.quantity || "", v.purpose || "", "Not Started", "", "", ""],
+    targets: [{ k: "name", label: "Licence / authorisation", required: true }, { k: "authority", label: "Issued by" }, { k: "refNo", label: "Reference no." },
+      { k: "valid", label: "Valid until" }, { k: "status", label: "Status" }, { k: "responsible", label: "Responsible person" }, { k: "notes", label: "Notes" }],
+    make: (v) => {   // imports go to "Licences we hold" (the CPA's own licences); applications come in through the permit workflow
+      const r = new Array(44).fill("");
+      const iso = /^\d{4}-\d{2}-\d{2}$/.test(String(v.valid || "").trim()) ? String(v.valid).trim() : "";
+      Object.assign(r, { 0: v.name, 1: v.valid || "", 2: v.status || "Valid", 3: v.commodity || "Other", 10: "Not Started", 11: v.refNo || "",
+        14: "Held", 25: iso, 42: v.authority || "", 43: v.responsible || "", 12: v.notes || "" });
+      return r;
+    },
   },
   categories: {
     title: "budget categories", section: "categories", arr: () => DATA.finance.categories,
