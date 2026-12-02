@@ -3175,6 +3175,62 @@ function sendDocsWhatsApp(r, opts) {
   prepare();
 }
 
+/* ---- beneficiary self-service status check (status.html → member-status Edge Function) ----
+   One public link per CPA. A beneficiary opens it on their phone, types their ID number (or member
+   number + surname) and sees whether they are Verified, their household's progress and what to do next.
+   Staff share it to community WhatsApp groups (message or QR poster), or send a member their own copy
+   with the member number filled in. Nothing about a member is in the link itself. */
+const statusPageUrl = (ref) => new URL("status.html", location.href.replace(/[#?].*$/, "")).href + "#o=" + orgId + (ref ? "&r=" + encodeURIComponent(ref) : "");
+function openStatusChecker() {
+  const url = statusPageUrl(), cpa = DATA.cpa.name || "our CPA";
+  const text = `*${cpa} — check your verification status*\n\nAre you on the beneficiary register, and are you verified? Check on your phone in one minute — you only need your ID number:\n${url}\n\nNot verified yet? Bring your ID (or birth certificate for children) to the next verification day. You can also check for your parents and grandparents.`;
+  let qr = ""; try { qr = qrSvg(url, { dark: "#111", light: "#fff", quiet: 2 }); } catch (e) {}
+  const { scrim } = govModal("Status check link — for beneficiaries' phones", `
+    <p class="hint" style="margin:0 0 8px;">Beneficiaries open this link, type their <b>ID number</b> (or member number + surname) and see if they are <b>verified</b>, how far their household is, and what to do next. They only see their own record — the ID number isn't stored. Post it in the community WhatsApp groups, or print the QR code for the notice board.</p>
+    <div class="field"><label for="sc-url">Link</label><input id="sc-url" type="text" readonly value="${esc(url)}"></div>
+    <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">
+      <div id="sc-qr" style="width:150px;">${qr ? qr.replace("<svg ", '<svg width="150" height="150" style="border:1px solid var(--border);border-radius:6px;" ') : ""}</div>
+      <div class="field" style="flex:1;min-width:220px;margin:0;"><label for="sc-msg">WhatsApp message</label><textarea id="sc-msg" rows="7" style="width:100%;">${esc(text)}</textarea></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+      <button class="btn primary" id="sc-wa" type="button" style="background:#25d366;border-color:#25d366;color:#06361a;">Share on WhatsApp</button>
+      <button class="btn" id="sc-copy" type="button">Copy link</button>
+      <button class="btn" id="sc-poster" type="button">Print QR poster</button>
+      <button class="btn" id="sc-open" type="button">Try it</button>
+    </div>
+    <div class="hint" id="sc-stats" style="margin-top:10px;"></div>`,
+    `<button class="btn" data-act="close" type="button">Close</button>`, 640);
+  const $s = (q) => scrim.querySelector(q);
+  $s("#sc-wa").onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent($s("#sc-msg").value), "_blank", "noopener");
+  $s("#sc-copy").onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Link copied."); } catch (e) { $s("#sc-url").select(); toast("Select the link and copy it.", true); } };
+  $s("#sc-open").onclick = () => window.open(url, "_blank", "noopener");
+  $s("#sc-poster").onclick = () => {
+    const w = window.open("", "_blank");
+    if (!w) { toast("Allow pop-ups to print the poster.", true); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Check your verification status</title><style>
+      body{font-family:"Public Sans",Arial,sans-serif;text-align:center;color:#14203a;margin:0;padding:18mm 14mm;}
+      h1{font-size:34pt;margin:0 0 6mm;color:#1c3a68;line-height:1.15;} h2{font-size:18pt;margin:0 0 10mm;font-weight:600;}
+      .qr svg{width:110mm;height:110mm;} ol{text-align:left;display:inline-block;font-size:15pt;line-height:1.7;margin:10mm 0;}
+      .u{font-family:monospace;font-size:10pt;word-break:break-all;color:#5d6980;} @page{size:A4;margin:0;}</style></head><body>
+      <h1>Are you verified?</h1><h2>${esc(cpa)} — beneficiary register</h2>
+      <div class="qr">${qr}</div>
+      <ol><li>Point your phone camera at the code.</li><li>Type your ID number and surname.</li><li>See your status and what to do next.</li></ol>
+      <p style="font-size:13pt;">Not verified yet? Bring your ID (or birth certificate for children) to the next verification day.</p>
+      <p class="u">${esc(url)}</p></body></html>`);
+    w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 300);
+  };
+  repo.statusLookupStats(orgId).then((st) => {
+    if (scrim.isConnected && st) $s("#sc-stats").textContent = st.total ? `Used ${st.total} time${st.total === 1 ? "" : "s"} in the last 7 days — ${st.found} found their record, ${st.total - st.found} couldn't be matched (they may need help at the office).` : "Not used yet in the last 7 days.";
+  }).catch(() => {});
+}
+function sendStatusLink(r) {
+  const n = waNumber(r[6]);
+  const first = (String(r[1] || "").trim().split(/\s+/)[0] || "").toLowerCase().replace(/(^|[-'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+  const text = `Hello${first ? " " + first : ""}, you can check your verification status on the ${DATA.cpa.name || "CPA"} beneficiary register here: ${statusPageUrl(r[0])}\n\nYour member number is ${r[0] || "(not yet assigned)"} — type your surname (or your ID number) to see your status. Please keep this number.`;
+  if (!n) toast("No WhatsApp number on file — choose the contact in WhatsApp.", true);
+  window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+}
+
 /* ---- remote signing: the card holder signs on their own phone ----
    Staff create a private, single-use, expiring link (sign-request Edge Function → sign.html). It can
    be sent on WhatsApp (chat, or automatically through the Business number), copied, or shown as a
@@ -3315,6 +3371,7 @@ function openMemberCard(startIdx, navIdx) {
       <span class="mc-lbl" style="margin:0 0 0 8px;">Receipt</span><button type="button" class="btn small" id="mc-receipt">Registration receipt</button>
       <button type="button" class="btn small" id="mc-docs">ID &amp; documents</button>
       <button type="button" class="btn small" id="mc-wa" title="Send this card (and the receipt) to the member on WhatsApp">Send via WhatsApp</button>
+      <button type="button" class="btn small" id="mc-status" title="Send the member a link to check their verification status on their phone">Send status link</button>
     </div>
     ${CAN_EDIT ? `<div class="mc-ctl" style="margin-top:8px;"><label class="btn small" style="cursor:pointer;">Upload photo<input type="file" id="mc-file" accept="image/*" hidden></label>
       <button type="button" class="btn small" id="mc-rm-photo" hidden>Remove photo</button><span class="hint" id="mc-msg"></span></div>
@@ -3371,6 +3428,7 @@ function openMemberCard(startIdx, navIdx) {
   $q("#mc-receipt").onclick = () => openReceipt(row());
   $q("#mc-docs").onclick = () => openMemberDocs(row());
   $q("#mc-wa").onclick = () => sendDocsWhatsApp(row(), { style, valid, photoUrl, sigUrl, receipt: canIssueReceipt(row()) });
+  $q("#mc-status").onclick = () => sendStatusLink(row());
   $q('[data-mc="prev"]').onclick = () => { if (pos > 0) { pos--; paint(); } };
   $q('[data-mc="next"]').onclick = () => { if (pos < navIdx.length - 1) { pos++; paint(); } };
   $q('[data-mc="print"]').onclick = () => printMemberCards([row()], { style, valid, photoUrl, sigUrl });
@@ -3985,6 +4043,7 @@ function renderBeneRegister(host) {
       ...(CAN_EDIT ? [`<button class="btn primary" data-bene-idscan type="button" title="Upload an ID copy — the details are read for you and the rest is completed by hand">Add from ID copy</button>`] : []),
       `<button class="btn" data-bene-export type="button" title="Official Beneficiary Master Register — PDF, Word or CSV">Export register</button>`,
       `<button class="btn" data-bene-verif-report type="button" title="Verification progress report — dashboard, progress over time and by household (PDF, Word or CSV)">Verification report</button>`,
+      `<button class="btn" data-bene-status-link type="button" title="A link beneficiaries open on their phone to check if they are verified — share it on WhatsApp">Status check link</button>`,
       `<button class="btn" data-bene-print-sel type="button"${selRows.length ? "" : " disabled"}>Print cards${selRows.length ? ` (${selRows.length})` : ""}</button>`,
       `<button class="btn" data-bene-print-all type="button">Print all active</button>`,
     ],
@@ -4004,6 +4063,8 @@ function renderBeneRegister(host) {
       });
       const ex = h.querySelector("[data-bene-export]");
       if (ex) ex.onclick = () => brmDialog(new Set(selRows.map((r) => String(r._id))));
+      const sl = h.querySelector("[data-bene-status-link]");
+      if (sl) sl.onclick = () => openStatusChecker();
       const vr = h.querySelector("[data-bene-verif-report]");
       if (vr) vr.onclick = verifReportDialog;
       const ps = h.querySelector("[data-bene-print-sel]");

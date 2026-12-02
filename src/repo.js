@@ -693,6 +693,13 @@ export async function resolveDeathNotice(id, status, messageId) {
 
 /* ---------------------------------------------- remote card signing (sign-request) --- */
 export const signRequest = (payload) => callFn("sign-request", payload);
+/* beneficiary self-service status checks (member-status Edge Function logs each one) — last 7 days */
+export async function statusLookupStats(orgId) {
+  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const { data, error } = await supabase.from("status_lookups").select("found").eq("org_id", orgId).gte("at", since).limit(5000);
+  if (error) throw error;
+  return { total: (data || []).length, found: (data || []).filter((x) => x.found).length };
+}
 export async function listSignatureRequests(beneficiaryId) {
   const { data, error } = await supabase.from("signature_requests")
     .select("id, status, expires_at, created_at, signed_at, needs_id_check")
