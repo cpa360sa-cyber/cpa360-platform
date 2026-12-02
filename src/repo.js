@@ -597,7 +597,7 @@ export async function listPermitTypes(orgId) {
 }
 export async function savePermitType(orgId, t) {
   const body = { name: t.name, kind: t.kind, prefix: t.prefix, description: nn(t.description), item_label: t.item_label, qty_label: t.qty_label,
-    fee: num(t.fee), validity_days: Math.max(1, Math.round(num(t.validity_days)) || 1), requires_inspection: !!t.requires_inspection,
+    fee: num(t.fee), fee_per_unit: Math.max(0, num(t.fee_per_unit)), unit_name: nn(String(t.unit_name || "").trim()), validity_days: Math.max(1, Math.round(num(t.validity_days)) || 1), requires_inspection: !!t.requires_inspection,
     online: !!t.online, active: !!t.active, conditions: nn(t.conditions), sort: Math.round(num(t.sort)) || 0, updated_at: new Date().toISOString() };
   const q = t.id ? supabase.from("permit_types").update(body).eq("id", t.id) : supabase.from("permit_types").insert({ ...body, org_id: orgId });
   const { error } = await q;

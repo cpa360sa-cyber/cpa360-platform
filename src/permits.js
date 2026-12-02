@@ -72,6 +72,12 @@ function nextNumber(c, col, prefix, width) {
   return head + pad(Math.max(0, ...nums) + 1, width);
 }
 const fmtRange = (c, r) => (r[P.from] || r[P.to]) ? `${r[P.from] ? c.fmtDay(r[P.from]) : "…"} – ${r[P.to] ? c.fmtDay(r[P.to]) : "…"}` : "";
+/** The standard fee for a request: flat fee + fee per unit × the first number in the quantity (e.g. "25 head" → 25). */
+const unitsIn = (qty) => { const m = /\d[\d\s,]*(?:\.\d+)?/.exec(String(qty || "")); return m ? parseFloat(m[0].replace(/[\s,]/g, "")) || 0 : 0; };
+export const feeFor = (t, qty) => Math.round(((+t.fee || 0) + (+t.fee_per_unit || 0) * unitsIn(qty)) * 100) / 100;
+const feeRule = (c, t) => +t.fee_per_unit > 0
+  ? `${+t.fee > 0 ? c.fmtR(t.fee) + " + " : ""}${c.fmtR(t.fee_per_unit)} per ${t.unit_name || "unit"}`
+  : +t.fee > 0 ? c.fmtR(t.fee) : "No fee";
 const preApproval = (r) => ["Application Received", "Under Review", "Site Inspection", "More Info Needed"].includes(shownStage(r));
 const stagePill = (c, s) => c.pill(c.esc(s), STAGE_TONE[s] || "neutral");
 
@@ -271,7 +277,7 @@ async function newApplication(c, rerender, prefill) {
       [P.appName]: o.name, [P.appType]: o.appType, [P.phone]: o.phone, [P.email]: o.email, [P.idMasked]: id ? "*********" + id.slice(9) : "",
       [P.company]: o.company, [P.memberRef]: o.memberRef.toUpperCase(), [P.site]: o.site, [P.location]: o.location, [P.item]: o.item, [P.qty]: o.qty,
       [P.purpose]: o.purpose, [P.from]: o.from, [P.to]: o.to, [P.method]: o.method, [P.transport]: o.transport, [P.buyer]: o.buyer,
-      [P.fee]: +t.fee || 0, [P.feeStatus]: +t.fee > 0 ? "Due" : "Not required", [P.renewalOf]: prefill ? prefill[P.renewalOf] : "",
+      [P.fee]: feeFor(t, o.qty), [P.feeStatus]: feeFor(t, o.qty) > 0 ? "Due" : "Not required", [P.renewalOf]: prefill ? prefill[P.renewalOf] : "",
     });
     c.DATA.assets.permits.push(r);
     rerender();
@@ -391,17 +397,19 @@ function openCase(c, r, rerender) {
       const from = isIso(r[P.from]) && r[P.from] >= todayIso() ? r[P.from] : todayIso();
       const to = isIso(r[P.to]) && r[P.to] > from ? r[P.to] : addDays(from, (+t.validity_days || 90) - 1);
       c.openModal("Approve the application", [
-        { key: "info", label: "After approval", type: "info", value: +t.fee > 0 || +r[P.fee] > 0 ? "The application waits for the fee; once it is paid (or waived) you can issue the permit." : "No fee — you can issue the permit straight away." },
+        { key: "info", label: "After approval", type: "info", value: feeFor(t, r[P.qty]) > 0 || +r[P.fee] > 0 ? "The application waits for the fee; once it is paid (or waived) you can issue the permit." : "No fee — you can issue the permit straight away." },
         { key: "item", label: `Authorised — ${t.item_label}`, type: "text", value: r[P.item], required: true },
         { key: "qty", label: `Authorised — ${t.qty_label}`, type: "text", value: r[P.qty], required: true },
         { key: "from", label: "Valid from", type: "date", value: from, required: true },
         { key: "to", label: `Valid until (standard: ${t.validity_days} days)`, type: "date", value: to, required: true },
-        { key: "fee", label: "Permit fee (R) — 0 for no fee", type: "number", value: r[P.fee] === "" ? (+t.fee || 0) : r[P.fee] },
+        { key: "fee", label: `Permit fee (R) — standard: ${feeRule(c, t)}; 0 for no fee`, type: "number", value: r[P.fee] === "" ? feeFor(t, r[P.qty]) : r[P.fee] },
         { key: "cond", label: "Conditions (printed on the permit)", type: "textarea", value: r[P.conditions] || t.conditions || "" },
         { key: "by", label: "Approved by (name / committee, resolution no.)", type: "text", value: r[P.decidedBy] || "EXCO / Land Committee" },
       ], (o) => {
         if (o.to < o.from) { c.toast("‘Valid until’ is before ‘Valid from’.", true); return false; }
-        const fee = Math.max(0, parseFloat(o.fee) || 0);
+        let fee = Math.max(0, parseFloat(o.fee) || 0);
+        // quantity changed but the fee was left at the old standard amount → use the standard for the new quantity
+        if (+t.fee_per_unit > 0 && o.qty !== r[P.qty] && fee === feeFor(t, r[P.qty])) fee = feeFor(t, o.qty);
         Object.assign(r, { [P.item]: o.item, [P.qty]: o.qty, [P.from]: o.from, [P.to]: o.to, [P.validText]: o.to, [P.fee]: fee, [P.conditions]: o.cond,
           [P.decidedBy]: o.by, [P.decidedOn]: todayIso(), [P.decision]: "", [P.feeStatus]: fee > 0 ? (r[P.feeStatus] === "Paid" ? "Paid" : "Due") : "Not required" });
         setStage(fee > 0 && r[P.feeStatus] !== "Paid" ? "Awaiting Payment" : "Approved");
@@ -562,7 +570,7 @@ function paperForm(c) {
       <h2>A — Applicant</h2><table>${f("Full name")}${f("ID number")}${f("Cell number")}${f("E-mail")}${f("CPA member / non-member / contractor")}${f("Company (if any)")}${f("CPA member number (if a member)")}</table>
       <h2>B — Request</h2><table>${f("Site / portion / village")}${f("GPS or directions")}${f(t.item_label)}${f(t.qty_label)}${f("Purpose")}${f("Wanted from – until")}${f("Method (how, equipment, timing)")}${f("Transport (vehicle / registration)")}${f("Buyer (if for sale)")}</table>
       <h2>C — Attach</h2><p>Copy of ID · site map or GPS · any government licence already held${t.requires_inspection ? " · (a site inspection will be done before a decision)" : ""}</p>
-      ${+t.fee > 0 ? `<p><b>Permit fee: ${e(c.fmtR(t.fee))}</b> — payable only once the application is approved.</p>` : ""}
+      ${+t.fee > 0 || +t.fee_per_unit > 0 ? `<p><b>Permit fee: ${e(feeRule(c, t))}</b> — payable only once the application is approved.</p>` : ""}
       <h2>Declaration</h2><p>I declare that the information above is true, and I will keep to the conditions of any permit issued.</p>
       <table class="sig"><tr><th>Signature</th><th>Date</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>
       <h2>Office use</h2><table class="sig"><tr><th>Received by / date</th><th>Application ref. (APP-…)</th><th>Decision / permit no.</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></table>`;
@@ -629,7 +637,7 @@ function openTypes(c, rerender) {
     const { scrim, close } = c.govModal("Permit types & fees", `
       <p class="hint" style="margin:0 0 8px;">What the CPA issues permits for. The fee, validity and conditions are filled in automatically when an application is approved, and the prefix starts the permit number (e.g. <span class="mono">TMB-${new Date().getFullYear()}-001</span>). “Online” types appear on the application form.</p>
       <div class="table-wrap"><table><thead><tr><th>Type</th><th>Prefix</th><th class="num">Fee</th><th class="num">Valid (days)</th><th>Inspection</th><th>Online</th><th>Active</th><th></th></tr></thead>
-      <tbody>${list.map((t, i) => `<tr><td><b>${c.esc(t.name)}</b>${t.kind === "Licence" ? ' <span class="hint">licence</span>' : ""}</td><td class="mono">${c.esc(t.prefix)}</td><td class="num mono">${c.esc(c.fmtR(t.fee))}</td><td class="num mono">${t.validity_days}</td>
+      <tbody>${list.map((t, i) => `<tr><td><b>${c.esc(t.name)}</b>${t.kind === "Licence" ? ' <span class="hint">licence</span>' : ""}</td><td class="mono">${c.esc(t.prefix)}</td><td class="num mono" style="white-space:nowrap;">${c.esc(feeRule(c, t))}</td><td class="num mono">${t.validity_days}</td>
         <td>${t.requires_inspection ? "Yes" : "—"}</td><td>${t.online ? "Yes" : "—"}</td><td>${t.active ? "Yes" : "No"}</td><td>${c.CAN_EDIT ? `<button type="button" class="btn small" data-te="${i}">Edit</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="hint">No types yet.</td></tr>`}</tbody></table></div>`,
       `<button class="btn" data-act="close" type="button">Close</button>${c.CAN_EDIT ? `<button class="btn primary" id="te-add" type="button">+ Add permit type</button>` : ""}`, 760);
     const edit = (t) => c.openModal(t ? "Edit permit type — " + t.name : "Add permit type", [
@@ -639,7 +647,9 @@ function openTypes(c, rerender) {
       { key: "description", label: "Short description (shown on the online form)", type: "text", value: t ? t.description || "" : "" },
       { key: "item_label", label: "Label for ‘what’ (e.g. Species, Livestock type, Material)", type: "text", value: t ? t.item_label : "Item / activity", required: true },
       { key: "qty_label", label: "Label for ‘how much’ (e.g. Number of trees, Number of animals)", type: "text", value: t ? t.qty_label : "Quantity", required: true },
-      { key: "fee", label: "Standard fee (R) — 0 for free", type: "number", value: t ? t.fee : 0 },
+      { key: "fee", label: "Flat fee (R) — 0 for none", type: "number", value: t ? t.fee : 0 },
+      { key: "fee_per_unit", label: "Plus a fee per unit (R) — e.g. 30 per animal; 0 for none", type: "number", value: t ? t.fee_per_unit || 0 : 0 },
+      { key: "unit_name", label: "One unit is called (e.g. animal, tree, load) — the number is taken from the quantity", type: "text", value: t ? t.unit_name || "" : "" },
       { key: "validity_days", label: "Standard validity (days)", type: "number", value: t ? t.validity_days : 90 },
       { key: "requires_inspection", label: "Site inspection before approval?", type: "select", options: ["Yes", "No"], value: t && t.requires_inspection ? "Yes" : "No" },
       { key: "online", label: "Offer on the online application form?", type: "select", options: ["Yes", "No"], value: !t || t.online ? "Yes" : "No" },

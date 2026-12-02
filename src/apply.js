@@ -24,6 +24,10 @@
   function note(title, text) { root.innerHTML = "<h1>" + esc(title) + '</h1><p class="muted">' + esc(text) + "</p>"; }
   var fmt = function (iso) { return iso ? new Date(String(iso).slice(0, 10) + "T12:00:00").toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" }) : ""; };
   var rands = function (n) { return "R " + Math.round(+n || 0).toLocaleString("en-ZA"); };
+  var feeText = function (t) {
+    if (+t.fee_per_unit > 0) return "Fee " + (+t.fee > 0 ? rands(t.fee) + " + " : "") + rands(t.fee_per_unit) + " per " + (t.unit_name || "unit") + " if approved";
+    return +t.fee > 0 ? "Fee " + rands(t.fee) + " if approved" : "No fee";
+  };
 
   if (!/^[0-9a-f-]{36}$/i.test(org)) { note("This link isn't complete", "Please open the full link you were sent, or ask the CPA office for it."); return; }
   if (!env.SUPABASE_URL && !env.FUNCTIONS_URL) { note("Not available", "This page isn't set up correctly. Please contact the CPA office."); return; }
@@ -51,12 +55,12 @@
     var list = only.length ? only : types;
     host.innerHTML =
       "<h1>Apply for a permit</h1>" +
-      '<p class="muted">' + esc(info.cpa_name) + " — you need a permit before you harvest, collect, graze, remove or build anything on CPA land. Applying is free" + (types.some(function (t) { return +t.fee > 0; }) ? "; a permit fee is only payable once your application is approved" : "") + ".</p>" +
+      '<p class="muted">' + esc(info.cpa_name) + " — you need a permit before you harvest, collect, graze, remove or build anything on CPA land. Applying is free" + (types.some(function (t) { return +t.fee > 0 || +t.fee_per_unit > 0; }) ? "; a permit fee is only payable once your application is approved" : "") + ".</p>" +
       "<h2>1. What do you need a permit for?</h2>" +
       '<div class="types" role="radiogroup" aria-label="Permit type">' + list.map(function (t, i) {
         return '<label class="type"><input type="radio" name="type" value="' + esc(t.id) + '"' + (list.length === 1 ? " checked" : "") + "><span><b>" + esc(t.name) + "</b>" +
           (t.description ? "<small>" + esc(t.description) + "</small>" : "") +
-          "<small>" + (+t.fee > 0 ? "Fee " + rands(t.fee) + " if approved" : "No fee") + " · valid up to " + t.validity_days + " days" + (t.requires_inspection ? " · site inspection first" : "") + "</small></span></label>";
+          "<small>" + feeText(t) + " · valid up to " + t.validity_days + " days" + (t.requires_inspection ? " · site inspection first" : "") + "</small></span></label>";
       }).join("") + "</div>" +
       "<h2>2. About you</h2>" +
       '<label for="name">Full name</label><input id="name" type="text" autocomplete="name">' +
@@ -148,7 +152,7 @@
     root.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">&#10003;</div><h1>Application sent</h1>' +
       '<p class="muted">' + esc(j.cpa_name || info.cpa_name) + " has received your application. Your reference number is:</p>" +
       '<div class="ref">' + esc(j.reference) + "</div>" +
-      '<p class="muted">Please <b>keep this number</b> (take a screenshot). Use it with your cell number to track your application.' + (+j.fee > 0 ? " If it is approved, the permit fee is " + esc(rands(j.fee)) + "." : "") + " Do not start until your permit is issued.</p>" +
+      '<p class="muted">Please <b>keep this number</b> (take a screenshot). Use it with your cell number to track your application.' + (+j.fee > 0 ? " If it is approved, the permit fee will be about " + esc(rands(j.fee)) + "." : "") + " Do not start until your permit is issued.</p>" +
       '<div class="row"><button type="button" id="tr">Track my application</button><a class="btn wa" id="wa" target="_blank" rel="noopener">Save to my WhatsApp</a></div></div>';
     document.getElementById("tr").onclick = function () { mode = "track"; paint(); document.getElementById("ref").value = j.reference; document.getElementById("tph").value = phone; };
     document.getElementById("wa").href = "https://wa.me/?text=" + encodeURIComponent("My permit application to " + (j.cpa_name || info.cpa_name) + ": reference " + j.reference + ". Track it here: " + shareUrl + "&track");
