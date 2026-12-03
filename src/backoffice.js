@@ -1356,7 +1356,14 @@ function socialCtx() {
     } catch (e) { return { error: e.message }; }
   };
   return {
-    S, db, root, render, esc, svg,
+    S, db, root, render, esc, svg, DEMO,
+    oauth: async (body) => {
+      try {
+        const { data, error } = await supabase.functions.invoke("social-oauth", { body });
+        if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} return { error: m }; }
+        return data || {};
+      } catch (e) { return { error: e.message }; }
+    },
     // "" as the prefix = a confirmation, shown in green; any other prefix = an error
     toast: (m, pre) => { if (pre !== "") return toast(m, pre); const t = document.createElement("div"); t.className = "bo-toast bo-toast-ok"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 4000); }, tile, chip, empty, sectionHead, addBtn, opts, byId, fmtD, teamName, teamOpts, campOpts, isManager, myTeamId, fn,
     publish: (id) => fn({ action: "publish", post_id: id }),

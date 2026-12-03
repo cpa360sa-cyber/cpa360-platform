@@ -115,7 +115,14 @@ function postCard(c, p) {
 function accountsView(c) {
   const A = [...c.S.d.bo_social_accounts].sort((a, b) => (a.sort - b.sort) || a.network.localeCompare(b.network));
   const missing = Object.keys(NETWORKS).filter((n) => !A.some((a) => a.network === n));
-  return `<p class="bo-lead">Every CPA360 page and profile in one place. <b>Facebook, Instagram, LinkedIn and X</b> can be connected so approved posts go out by themselves; the others are posted by hand with a ready-made share kit. Access tokens are stored on the server only — nobody can read them back.</p>
+  const mgr = c.isManager();
+  const btn = (n, label, extra = "") => `<button type="button" class="bo-connect" data-soauth="${n}" style="--net:${NETWORKS[n].color}" ${mgr ? "" : "disabled title=\"Only a back-office manager can connect accounts\""}>${connIcon(n)}<span>${label}</span>${extra}</button>`;
+  return `<section class="card bo-connect-card">
+    <div><h2 class="bo-h2">Connect a social account</h2><p class="bo-muted">Sign in on the network's own page, choose the pages CPA360 may post to, and you're done — like HubSpot or HighLevel. Nothing is posted without your approval.</p></div>
+    <div class="bo-connect-row">${btn("facebook", "Facebook &amp; Instagram", `<small>Pages + linked Instagram business accounts</small>`)}${btn("linkedin", "LinkedIn", `<small>Company pages you manage</small>`)}${btn("x", "X (Twitter)", `<small>Your X profile</small>`)}</div>
+    <p class="bo-muted bo-mt-s">WhatsApp, YouTube, TikTok and Threads don't allow outside posting tools — add them below and post with the share kit.</p>
+  </section>
+  <p class="bo-lead">Every CPA360 page and profile in one place. <b>Facebook, Instagram, LinkedIn and X</b> can be connected so approved posts go out by themselves; the others are posted by hand with a ready-made share kit. Access tokens are stored on the server only — nobody can read them back.</p>
   ${A.length ? `<div class="table-wrap"><table>
     <thead><tr><th>Account</th><th>Connection</th><th>Followers</th><th>Last 30 days</th><th>Owner</th><th>Status</th><th></th></tr></thead>
     <tbody>${A.map((a) => {
@@ -129,8 +136,9 @@ function accountsView(c) {
         <td>${c.esc(c.teamName(a.owner_id) || "—")}</td>
         <td>${c.chip({ active: "Active", needs_attention: "Needs attention", paused: "Paused" }, a.status)}</td>
         <td class="bo-nowrap"><button class="btn" type="button" data-open="bo_social_accounts:${a.id}">Edit</button>
-          ${n.api && c.isManager() ? `<button class="btn" type="button" data-sconnect="${a.id}">${a.token_set ? "Reconnect" : "Connect"}</button>` : ""}
-          ${a.token_set ? `<button class="btn" type="button" data-srefresh="${a.id}" title="Read the follower count from ${c.esc(n.label)}">Refresh</button>` : ""}</td></tr>`;
+          ${n.api && c.isManager() ? `<button class="btn${a.token_set ? "" : " primary"}" type="button" data-soauth="${a.network}:${a.id}" title="Sign in on ${c.esc(n.label)} and connect this account">${a.token_set ? "Sign in again" : "Connect"}</button>
+            <button class="btn ghost" type="button" data-sconnect="${a.id}" title="Paste an access token instead">Use a token</button>` : ""}
+          ${a.token_set ? `<button class="btn" type="button" data-sfeed="${a.id}" title="Latest posts, straight from ${c.esc(n.label)}">Live feed</button><button class="btn" type="button" data-srefresh="${a.id}" title="Read the follower count from ${c.esc(n.label)}">Refresh</button>` : ""}</td></tr>`;
     }).join("")}</tbody></table></div>` : c.empty("No accounts yet.")}
   ${missing.length ? `<section class="card bo-mt">${c.sectionHead("Not added yet")}<div class="bo-row bo-wrap">${missing.map((n) => c.addBtn("bo_social_accounts", NETWORKS[n].label, { network: n })).join("")}</div>
     <p class="bo-muted bo-mt">Add only the accounts CPA360 actually runs. Claim the same handle everywhere if you can (for example <b>@cpa360sa</b>).</p></section>` : ""}`;
@@ -399,6 +407,7 @@ export function openConnect(c, accountId) {
   <aside class="bo-drawer" role="dialog" aria-modal="true" aria-labelledby="cn-h">
     <header><div><span class="eyebrow">Connect for automatic posting</span><h2 id="cn-h">${c.esc(accLabel(a))}</h2></div><button class="bo-icon" type="button" data-close aria-label="Close">${c.svg("x")}</button></header>
     <form id="cn-form" novalidate>
+      <p class="bo-muted"><b>Easier:</b> close this and press <b>Connect</b> to sign in on ${c.esc(n.label)} instead. Use a token only if you already have one.</p>
       <p class="bo-muted">${c.esc(SETUP[a.network] || "")}</p>
       <div class="bo-form-grid">
         ${a.network !== "x" ? `<div class="field bo-wide"><label for="cn-ext">${{ facebook: "Facebook Page ID", instagram: "Instagram business account ID", linkedin: "LinkedIn organisation ID" }[a.network]} *</label><input id="cn-ext" value="${c.esc(a.external_id || "")}" autocomplete="off" required></div>` : ""}
@@ -431,6 +440,132 @@ export function openConnect(c, accountId) {
   };
 }
 
+/* ============================================================== "Sign in with …" === */
+const ICON_PATHS = {
+  facebook: "M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8a1 1 0 0 1 1-1z",
+  linkedin: "M4 9h4v11H4zM6 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM10 9h4v1.6c.6-1 1.9-1.9 3.6-1.9 3 0 3.4 2 3.4 4.6V20h-4v-5.6c0-1.3 0-3-1.8-3s-2.2 1.4-2.2 2.9V20h-4z",
+  x: "M4 4l16 16M20 4L4 20",
+  instagram: "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zm5 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm5.5-1.5h.01",
+};
+const connIcon = (n) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="${n === "x" || n === "instagram" ? "none" : "currentColor"}" stroke="${n === "x" || n === "instagram" ? "currentColor" : "none"}" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${ICON_PATHS[n] || ""}"/></svg>`;
+const NET_NAME = { facebook: "Facebook", instagram: "Facebook", linkedin: "LinkedIn", x: "X" };
+const callbackUrl = () => new URL("social-callback.html", location.href.replace(/[#?].*$/, "")).href;
+
+export async function startOAuth(c, network, accountId) {
+  if (!c.isManager()) return c.toast("Only a back-office manager can connect accounts.", "Not allowed — ");
+  if (network === "instagram") network = "facebook";                       // Instagram business accounts come through Facebook
+  if (c.DEMO) return openPicker(c, { state: "demo", network, account_id: accountId || null, candidates: demoCandidates(c, network) });
+  // open the pop-up straight away (inside the click), so the browser doesn't block it
+  const pop = window.open("", "cpa360-social-signin", "popup,width=620,height=760");
+  if (pop) { try { pop.document.write(`<p style="font:15px system-ui;padding:24px;color:#14233F">Opening ${NET_NAME[network]} sign-in…</p>`); } catch {} }
+  const out = await c.oauth({ action: "start", network, redirect_uri: callbackUrl(), account_id: accountId || null });
+  if (out.error) { if (pop) pop.close(); if (out.error === "not_configured") return openSetup(c, network); return c.toast(out.error, "Couldn't start — "); }
+  if (!pop) { window.location.assign(out.url); return; }                    // pop-ups blocked: use this tab
+  pop.location.href = out.url;
+  const onMsg = async (e) => {
+    if (e.origin !== location.origin || !e.data || e.data.source !== "cpa360-social-oauth") return;
+    window.removeEventListener("message", onMsg);
+    if (e.data.error) return c.toast(`${NET_NAME[network]} didn't connect: ${e.data.error}`, "");
+    const ex = await c.oauth({ action: "exchange", state: e.data.state, code: e.data.code });
+    if (ex.error) return c.toast(ex.error, "Not connected — ");
+    openPicker(c, { ...ex, state: e.data.state });
+  };
+  window.addEventListener("message", onMsg);
+}
+
+function openPicker(c, ex) {
+  const host = c.root.querySelector("#drawer-host");
+  const net = NET_NAME[ex.network] || ex.network;
+  const items = ex.candidates || [];
+  host.innerHTML = `<div class="bo-scrim" data-close></div>
+  <aside class="bo-drawer" role="dialog" aria-modal="true" aria-labelledby="pk-h">
+    <header><div><span class="eyebrow">Signed in with ${c.esc(net)}</span><h2 id="pk-h">Choose what CPA360 may post to</h2></div><button class="bo-icon" type="button" data-close aria-label="Close">${c.svg("x")}</button></header>
+    <form id="pk-form">
+      <p class="bo-muted">${items.length} ${items.length === 1 ? "account" : "pages and accounts"} found. Tick the ones that belong to CPA360.${ex.network === "facebook" ? " Instagram business accounts linked to a Page are listed too." : ""}</p>
+      <ul class="bo-pick">${items.map((it, i) => `<li><label><input type="checkbox" name="k" value="${c.esc(it.key)}" ${items.length === 1 || it.already || i === 0 ? "checked" : ""}>
+        ${it.picture ? `<img src="${c.esc(it.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="bo-net" style="--net:${NETWORKS[it.network]?.color}">${c.esc(NETWORKS[it.network]?.short || "")}</span>`}
+        <span class="bo-grow"><b>${c.esc(it.name)}</b><span class="bo-sub">${c.esc(NETWORKS[it.network]?.label || it.network)}${it.handle ? " · " + c.esc(it.handle) : ""}${it.followers != null ? ` · ${num(it.followers)} followers` : ""}</span></span>
+        ${it.already ? `<span class="badge">Already added — will reconnect</span>` : ""}</label></li>`).join("")}</ul>
+      <div id="dr-msg"></div>
+      <div class="bo-row bo-form-actions"><button class="btn primary bo-auto" type="submit">Connect selected</button><button class="btn" type="button" data-close>Cancel</button></div>
+    </form></aside>`;
+  const close = () => (host.innerHTML = "");
+  host.querySelectorAll("[data-close]").forEach((b) => (b.onclick = close));
+  host.querySelector("#pk-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const keys = [...host.querySelectorAll('input[name="k"]:checked')].map((i) => i.value);
+    if (!keys.length) { host.querySelector("#dr-msg").innerHTML = `<div class="msg err">Tick at least one.</div>`; return; }
+    const b = host.querySelector('[type="submit"]'); b.disabled = true;
+    const out = c.DEMO ? await demoChoose(c, ex, keys) : await c.oauth({ action: "choose", state: ex.state, keys });
+    if (out.error) { host.querySelector("#dr-msg").innerHTML = `<div class="msg err">${c.esc(out.error)}</div>`; b.disabled = false; return; }
+    await c.reload(["bo_social_accounts", "bo_social_snapshots"]);
+    close(); c.S.ui.socTab = "accounts"; c.render();
+    c.toast(`${out.connected} account${out.connected === 1 ? "" : "s"} connected — approved posts now go out automatically.`, "");
+  };
+}
+
+function openSetup(c, network) {
+  const host = c.root.querySelector("#drawer-host"), cb = callbackUrl();
+  const steps = {
+    facebook: [`Go to <b>developers.facebook.com</b> → My Apps → Create app → type <b>Business</b>.`, `Add the product <b>Facebook Login for Business</b>. Under its settings, add this <b>Valid OAuth Redirect URI</b>:<br><code>${c.esc(cb)}</code>`,
+      `Request the permissions: pages_show_list, pages_read_engagement, pages_manage_posts, pages_read_user_content, read_insights, business_management, instagram_basic, instagram_content_publish, instagram_manage_insights. Until Meta approves them (App Review), only people with a role on the app can connect.`,
+      `In Supabase → Edge Functions → Secrets, add <code>META_APP_ID</code> and <code>META_APP_SECRET</code> (App settings → Basic).`],
+    linkedin: [`Go to <b>linkedin.com/developers</b> → Create app, linked to the CPA360 company page.`, `Products: request <b>Community Management API</b> (LinkedIn reviews this).`,
+      `Auth tab → add this <b>Authorized redirect URL</b>:<br><code>${c.esc(cb)}</code>`, `In Supabase → Edge Functions → Secrets, add <code>LINKEDIN_CLIENT_ID</code> and <code>LINKEDIN_CLIENT_SECRET</code>.`],
+    x: [`Go to <b>developer.x.com</b> → Projects &amp; Apps → your app → User authentication settings.`, `Turn on <b>OAuth 2.0</b>, type <b>Web App</b>, permissions <b>Read and write</b>, and add this <b>Callback URI</b>:<br><code>${c.esc(cb)}</code>`,
+      `In Supabase → Edge Functions → Secrets, add <code>X_CLIENT_ID</code> and <code>X_CLIENT_SECRET</code> (Keys and tokens → OAuth 2.0 Client ID and Secret). Posting may need a paid X API plan.`],
+  }[network] || [];
+  host.innerHTML = `<div class="bo-scrim" data-close></div>
+  <aside class="bo-drawer" role="dialog" aria-modal="true" aria-labelledby="su-h">
+    <header><div><span class="eyebrow">One-time setup</span><h2 id="su-h">Set up "Connect with ${c.esc(NET_NAME[network])}"</h2></div><button class="bo-icon" type="button" data-close aria-label="Close">${c.svg("x")}</button></header>
+    <div class="bo-setup"><p>Before anyone can press <b>Connect</b>, CPA360 needs its own ${c.esc(NET_NAME[network])} developer app — this is how HubSpot and HighLevel do it too. It takes about 15 minutes, plus the network's own review.</p>
+      <ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
+      <p class="bo-muted">Once the secrets are saved, come back and press Connect — the button signs you in on ${c.esc(NET_NAME[network])} straight away. Until then you can still connect with <b>Use a token</b>, or post by hand with the share kit.</p>
+      <div class="bo-row bo-form-actions"><button class="btn" type="button" data-copycb>Copy the redirect URL</button><button class="btn primary bo-auto" type="button" data-close>OK</button></div></div></aside>`;
+  host.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (host.innerHTML = "")));
+  host.querySelector("[data-copycb]").onclick = async (e) => { try { await navigator.clipboard.writeText(cb); e.target.textContent = "Copied ✓"; } catch {} };
+}
+
+export async function openFeed(c, accountId) {
+  const a = c.byId(c.S.d.bo_social_accounts, accountId); if (!a) return;
+  const n = NETWORKS[a.network] || {};
+  const host = c.root.querySelector("#drawer-host");
+  host.innerHTML = `<div class="bo-scrim" data-close></div>
+  <aside class="bo-drawer" role="dialog" aria-modal="true" aria-labelledby="fd-h">
+    <header><div><span class="eyebrow">Live feed · straight from ${c.esc(n.label)}</span><h2 id="fd-h">${c.esc(a.name)}</h2></div><button class="bo-icon" type="button" data-close aria-label="Close">${c.svg("x")}</button></header>
+    <div id="fd-body" class="bo-feed"><p class="bo-muted">Loading the latest posts…</p></div></aside>`;
+  host.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (host.innerHTML = "")));
+  const out = c.DEMO ? { posts: [{ text: "AGM season: five things to prepare (demo)", at: new Date().toISOString(), url: "", likes: 64, comments: 9, shares: 12 }] } : await c.fn({ action: "feed", account_id: a.id });
+  const body = host.querySelector("#fd-body"); if (!body) return;
+  if (out.error) { body.innerHTML = `<div class="msg err">${c.esc(out.error)}</div>`; return; }
+  const P = out.posts || [];
+  body.innerHTML = P.length ? P.map((p) => `<article class="bo-feed-item">${p.image ? `<img src="${c.esc(p.image)}" alt="" referrerpolicy="no-referrer">` : ""}
+    <div><div class="bo-sub">${p.at ? c.esc(new Date(p.at).toLocaleString("en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })) : ""}</div>
+    <p>${c.esc(String(p.text || "").slice(0, 400)).replace(/\n/g, "<br>") || '<span class="bo-muted">(no text)</span>'}</p>
+    <div class="bo-row bo-wrap bo-sub">${p.likes != null ? `<span>♥ ${num(p.likes)}</span>` : ""}${p.comments != null ? `<span>💬 ${num(p.comments)}</span>` : ""}${p.shares != null ? `<span>↻ ${num(p.shares)}</span>` : ""}${p.url ? `<a href="${c.esc(p.url)}" target="_blank" rel="noopener">Open on ${c.esc(n.label)}</a>` : ""}</div></div></article>`).join("")
+    : `<p class="bo-muted">No posts on this account yet.</p>`;
+}
+
+/* demo mode: pretend a sign-in found these pages */
+function demoCandidates(c, network) {
+  const has = (n, id) => c.S.d.bo_social_accounts.some((a) => a.network === n && a.external_id === id);
+  if (network === "facebook") return [{ key: "facebook:1001", network: "facebook", name: "CPA360 South Africa", followers: 640, already: has("facebook", "1001") }, { key: "instagram:2002", network: "instagram", name: "@cpa360sa", handle: "@cpa360sa", followers: 220, already: has("instagram", "2002") }, { key: "facebook:1003", network: "facebook", name: "GAD Foundation", followers: 1200 }];
+  if (network === "linkedin") return [{ key: "linkedin:3001", network: "linkedin", name: "CPA360", handle: "cpa360", followers: 410 }];
+  return [{ key: "x:4001", network: "x", name: "CPA360", handle: "@cpa360sa", followers: 95 }];
+}
+async function demoChoose(c, ex, keys) {
+  let n = 0;
+  for (const k of keys) {
+    const cand = ex.candidates.find((x) => x.key === k); if (!cand) continue;
+    const ext = k.split(":")[1];
+    const row = c.S.d.bo_social_accounts.find((a) => a.network === cand.network && (a.external_id === ext || (a.id === ex.account_id) || (!a.external_id && !a.token_set)));
+    const patch = { token_set: true, connection: "api", external_id: ext, status: "active", followers: cand.followers };
+    if (row) await c.db.update("bo_social_accounts", row.id, patch); else await c.db.insert("bo_social_accounts", { network: cand.network, name: cand.name, handle: cand.handle || null, sort: 99, ...patch });
+    n++;
+  }
+  return { ok: true, connected: n };
+}
+
 export function openSnippets(c) {
   const host = c.root.querySelector("#drawer-host");
   const sn = snippets(c);
@@ -454,6 +589,8 @@ export function wireSocial(c) {
   r.querySelectorAll("[data-snew]").forEach((b) => (b.onclick = () => openComposer(c, null)));
   r.querySelectorAll("[data-spost]").forEach((el) => { el.onclick = () => openComposer(c, el.dataset.spost); el.onkeydown = (e) => { if (e.key === "Enter") openComposer(c, el.dataset.spost); }; });
   r.querySelectorAll("[data-sconnect]").forEach((b) => (b.onclick = () => openConnect(c, b.dataset.sconnect)));
+  r.querySelectorAll("[data-soauth]").forEach((b) => (b.onclick = () => { const [n, id] = b.dataset.soauth.split(":"); startOAuth(c, n, id || null); }));
+  r.querySelectorAll("[data-sfeed]").forEach((b) => (b.onclick = () => openFeed(c, b.dataset.sfeed)));
   r.querySelectorAll("[data-ssnip]").forEach((b) => (b.onclick = () => openSnippets(c)));
   r.querySelectorAll("[data-srefresh]").forEach((b) => (b.onclick = async () => {
     b.disabled = true; const out = await c.fn({ action: "refresh", account_id: b.dataset.srefresh });

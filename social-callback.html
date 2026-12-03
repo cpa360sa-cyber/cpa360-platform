@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<title>Connecting… · CPA360</title>
+<link rel="icon" href="./assets/site/icons/favicon.svg" type="image/svg+xml" />
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F5EF;color:#14233F;font:400 15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;}
+  .cb{max-width:380px;margin:16px;text-align:center;padding:28px 26px;background:#fff;border:1px solid #E4DFD3;border-radius:18px;}
+  .cb img{width:52px;height:52px;margin-bottom:10px;}
+  h1{font:400 22px/1.2 "Young Serif",Georgia,serif;margin:0 0 6px;}
+  p{margin:0;color:#5A6372;font-size:14px;}
+  button{margin-top:16px;font:600 14px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 20px;border-radius:999px;border:2px solid #1F3864;background:#fff;color:#1F3864;cursor:pointer;}
+</style>
+</head>
+<body>
+<div class="cb"><img src="./assets/site/mark.svg" alt="" /><h1 id="t">Connecting…</h1><p id="m">Handing the sign-in back to the CPA360 back office. This window closes by itself.</p></div>
+<script>
+  /* Social media sign-in (Back Office → Marketing → Social media): the network sends the person back here with
+     ?code=…&state=… (or ?error=…). Pass it to the back-office window that opened this pop-up — same site only —
+     which finishes the connection with the social-oauth function. Nothing is stored here. */
+  (function () {
+    var q = new URLSearchParams(location.search), t = document.getElementById("t"), m = document.getElementById("m");
+    var msg = { source: "cpa360-social-oauth", code: q.get("code") || "", state: q.get("state") || "", error: q.get("error_description") || q.get("error") || "" };
+    var sent = false;
+    try { if (window.opener && !window.opener.closed) { window.opener.postMessage(msg, location.origin); sent = true; } } catch (e) {}
+    history.replaceState(null, "", location.pathname);          // don't leave the code in the address bar or history
+    if (!sent) { t.textContent = "Please go back"; m.textContent = "This window lost its link to the back office. Close it and press Connect again."; }
+    else if (msg.error) { t.textContent = "Not connected"; m.textContent = "The sign-in was cancelled or declined. You can close this window."; }
+    else { t.textContent = "Signed in"; m.textContent = "Choose the pages to connect in the back office."; setTimeout(function () { window.close(); }, 800); }
+    var b = document.createElement("button"); b.type = "button"; b.textContent = "Close window"; b.onclick = function () { window.close(); };
+    document.querySelector(".cb").appendChild(b);
+  })();
+</script>
+</body>
+</html>
