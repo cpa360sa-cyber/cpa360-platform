@@ -19,6 +19,7 @@
 import { supabase } from "./supabase.js";
 import { signIn, sendMagicLink, signOut, onAuth, getSession } from "./auth.js";
 import { db, DEMO } from "./backoffice-data.js";
+import { socialView, wireSocial, calendarItems as socialCalItems, NETWORKS as SOCIAL_NETWORKS } from "./backoffice-social.js";
 
 const root = document.getElementById("root");
 
@@ -52,10 +53,10 @@ const KPI_GROUPS = [["K0", "JV level"], ["K1", "Client delivery"], ["K2", "Platf
 /* ---------- state ---------- */
 const S = {
   session: null, me: null, missing: false, loadError: "",
-  d: { bo_team: [], bo_clients: [], bo_milestones: [], bo_tasks: [], bo_task_comments: [], bo_visits: [], bo_tickets: [], bo_risks: [], bo_decisions: [], bo_kpis: [], bo_kpi_readings: [], bo_settings: [], bo_campaigns: [], bo_content: [], bo_events: [] },
+  d: { bo_team: [], bo_clients: [], bo_milestones: [], bo_tasks: [], bo_task_comments: [], bo_visits: [], bo_tickets: [], bo_risks: [], bo_decisions: [], bo_kpis: [], bo_kpi_readings: [], bo_settings: [], bo_campaigns: [], bo_content: [], bo_events: [], bo_social_accounts: [], bo_social_posts: [], bo_social_snapshots: [] },
   platform: { orgs: [], leads: [], summary: null, error: "" },
   activity: [],
-  ui: { taskView: "board", taskQ: "", taskDept: "", taskWho: "", taskMs: "", clientTab: "pipeline", mktTab: "overview", mktMonth: "", mktCampaign: "", navOpen: false },
+  ui: { taskView: "board", taskQ: "", taskDept: "", taskWho: "", taskMs: "", clientTab: "pipeline", mktTab: "overview", socTab: "posts", mktMonth: "", mktCampaign: "", navOpen: false },
 };
 
 /* ---------- small helpers ---------- */
@@ -283,7 +284,8 @@ function navCount(id) {
   if (id === "tasks") n = S.d.bo_tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date < today()).length;
   if (id === "support") n = S.d.bo_tickets.filter((t) => t.status === "open").length;
   if (id === "clients") n = S.platform.leads.filter((l) => !l.imported && l.status === "new").length;
-  if (id === "marketing") n = S.d.bo_content.filter((c) => c.status === "review").length;
+  if (id === "marketing") n = S.d.bo_content.filter((c) => c.status === "review").length + S.d.bo_social_posts.filter((p) => p.status === "review").length
+    + S.d.bo_social_accounts.filter((a) => a.status === "needs_attention").length;
   return n ? `<span class="bo-count">${n}</span>` : "";
 }
 
@@ -862,7 +864,7 @@ VIEWS.platform = () => {
 };
 
 /* ---------- Marketing (16.2, 16.5, 9.9; PROG-01 4.3) ---------- */
-const MKT_TABS = [["overview", "Overview"], ["campaigns", "Campaigns"], ["calendar", "Calendar"], ["content", "Content"], ["events", "Events & forums"], ["stakeholders", "Stakeholders"], ["tasks", "Marketing tasks"]];
+const MKT_TABS = [["overview", "Overview"], ["social", "Social media"], ["campaigns", "Campaigns"], ["calendar", "Calendar"], ["content", "Content"], ["events", "Events & forums"], ["stakeholders", "Stakeholders"], ["tasks", "Marketing tasks"]];
 const isMktTask = (t) => !!t.campaign_id || (t.labels || []).includes("marketing");
 const consentOpen = (c) => c.needs_consent && c.status !== "archived" && !(c.consent_status === "received" && c.committee_approved);
 const leadsOf = (campId) => S.d.bo_clients.filter((c) => c.campaign_id === campId);
@@ -871,17 +873,18 @@ const ADVANCED = ["qualified", "proposal", "negotiation", "won"];
 VIEWS.marketing = () => {
   const tab = S.ui.mktTab;
   const review = S.d.bo_content.filter((c) => c.status === "review").length;
-  const add = { overview: "", campaigns: addBtn("bo_campaigns", "New campaign"), calendar: addBtn("bo_content", "New content") + addBtn("bo_events", "New event"),
+  const socReview = S.d.bo_social_posts.filter((p) => p.status === "review").length;
+  const add = { overview: "", social: "", campaigns: addBtn("bo_campaigns", "New campaign"), calendar: addBtn("bo_content", "New content") + addBtn("bo_events", "New event"),
     content: addBtn("bo_content", "New content"), events: addBtn("bo_events", "New event"), stakeholders: addBtn("bo_clients", "New stakeholder", { kind: "partner" }),
     tasks: addBtn("bo_tasks", "New marketing task", { labels: ["marketing"], department: "bd", ...(S.ui.mktCampaign ? { campaign_id: S.ui.mktCampaign } : {}) }) }[tab];
   return `
   <div class="bo-toolbar">
     <div class="bo-seg bo-seg-wrap" role="tablist" aria-label="Marketing views">
-      ${MKT_TABS.map(([k, l]) => `<button type="button" data-mtab="${k}" class="${tab === k ? "on" : ""}" role="tab" aria-selected="${tab === k}">${l}${k === "content" && review ? ` (${review})` : ""}</button>`).join("")}
+      ${MKT_TABS.map(([k, l]) => `<button type="button" data-mtab="${k}" class="${tab === k ? "on" : ""}" role="tab" aria-selected="${tab === k}">${l}${k === "content" && review ? ` (${review})` : ""}${k === "social" && socReview ? ` (${socReview})` : ""}</button>`).join("")}
     </div>
     ${add || ""}
   </div>
-  ${{ overview: mktOverview, campaigns: mktCampaigns, calendar: mktCalendar, content: mktContent, events: mktEvents, stakeholders: mktStakeholders, tasks: mktTasks }[tab]()}`;
+  ${{ overview: mktOverview, social: () => socialView(socialCtx()), campaigns: mktCampaigns, calendar: mktCalendar, content: mktContent, events: mktEvents, stakeholders: mktStakeholders, tasks: mktTasks }[tab]()}`;
 };
 
 function mktOverview() {
@@ -974,6 +977,7 @@ function mktCalendar() {
   const item = (d) => [
     ...S.d.bo_content.filter((c) => c.publish_date === d && c.status !== "archived").map((c) => `<button type="button" class="bo-cal-item bo-ci-${c.status}${consentOpen(c) ? " bo-ci-consent" : ""}" data-open="bo_content:${c.id}" title="${esc(CONTENT_KINDS[c.kind])} · ${esc(CONTENT_STATUS[c.status])}">${esc(c.title)}</button>`),
     ...S.d.bo_events.filter((e) => e.event_date === d && e.status !== "cancelled").map((e) => `<button type="button" class="bo-cal-item bo-ci-event" data-open="bo_events:${e.id}" title="${esc(EVENT_KINDS[e.kind])}">◆ ${esc(e.name)}</button>`),
+    ...socialCalItems(socialCtx(), d),
   ].join("");
   const label = new Date(y, mo - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
   return `<div class="bo-cal-head"><button class="btn" type="button" data-mmonth="-1" aria-label="Previous month">‹</button><h2>${label}</h2><button class="btn" type="button" data-mmonth="1" aria-label="Next month">›</button><button class="linkbtn" type="button" data-mmonth="0">Today</button>
@@ -1051,6 +1055,7 @@ function mktTasks() {
 }
 
 WIRES.marketing = () => {
+  wireSocial(socialCtx());
   root.querySelectorAll("[data-mtab]").forEach((b) => (b.onclick = () => { S.ui.mktTab = b.dataset.mtab; render(); }));
   root.querySelectorAll("[data-mmonth]").forEach((b) => (b.onclick = () => {
     const d = Number(b.dataset.mmonth);
@@ -1135,8 +1140,14 @@ const FORMS = {
     F("campaign_id", "Campaign", "select", { map: campOpts() }), F("owner_id", "Owner", "select", { map: teamOpts() }), F("cost_zar", "Cost (R)", "number"), F("attendees", "Attendees", "number"), F("leads_captured", "Leads captured", "number"),
     F("follow_up", "Follow-up", "text", { wide: true }), F("notes", "Notes", "textarea", { wide: true })] },
 };
+FORMS.bo_social_accounts = { title: "Social account", fields: () => [F("network", "Network", "select", { map: Object.fromEntries(Object.entries(SOCIAL_NETWORKS).map(([k, n]) => [k, n.label])), req: true }),
+  F("name", "Account / page name", "text", { req: true }), F("handle", "Handle (e.g. @cpa360sa)"), F("url", "Profile link", "url", { wide: true }),
+  F("status", "Status", "select", { map: { active: "Active", needs_attention: "Needs attention", paused: "Paused" }, req: true }), F("owner_id", "Looked after by", "select", { map: teamOpts() }),
+  F("followers", "Followers (if not read automatically)", "number"), F("followers_at", "Followers counted on", "date"), F("sort", "Order in lists", "number"), F("notes", "Notes (who has the login, recovery details kept where…)", "textarea", { wide: true })] };
+FORMS.bo_social_snapshots = { title: "Follower count", fields: () => [F("account_id", "Account", "select", { map: Object.fromEntries(S.d.bo_social_accounts.map((a) => [a.id, `${SOCIAL_NETWORKS[a.network]?.label || a.network} · ${a.name}`])), req: true }),
+  F("on_date", "Date", "date", { req: true }), F("followers", "Followers", "number", { req: true }), F("notes", "Notes", "text", { wide: true })] };
 const campOpts = () => Object.fromEntries(S.d.bo_campaigns.map((c) => [c.id, `${c.code ? c.code + " · " : ""}${c.name}`.slice(0, 80)]));
-const NUMERIC = new Set(["value_zar", "estimate_hours", "satisfaction", "likelihood", "impact", "fte", "tier", "budget_zar", "spend_zar", "target_leads", "cost_zar", "attendees", "leads_captured"]);
+const NUMERIC = new Set(["value_zar", "estimate_hours", "satisfaction", "likelihood", "impact", "fte", "tier", "budget_zar", "spend_zar", "target_leads", "cost_zar", "attendees", "leads_captured", "followers", "sort"]);
 const BOOL = new Set(["needs_consent", "committee_approved"]);
 
 function field(f, v) {
@@ -1210,6 +1221,8 @@ function defaults(table) {
     bo_campaigns: { status: "planned", owner_id: me, start_date: today() },
     bo_content: { kind: "linkedin", status: "idea", owner_id: me, needs_consent: false, consent_status: "not_needed", committee_approved: false },
     bo_events: { kind: "sector_event", status: "planned", owner_id: me },
+    bo_social_accounts: { network: "facebook", status: "active", owner_id: me, sort: S.d.bo_social_accounts.length },
+    bo_social_snapshots: { on_date: today(), account_id: S.d.bo_social_accounts[0]?.id || null },
   }[table] || {};
 }
 
@@ -1327,6 +1340,53 @@ function guard(table, row) {
   return "";
 }
 
+/* social: a new follower count also updates the account (newest count wins) */
+async function afterSocialSnapshot(row) {
+  const a = byId(S.d.bo_social_accounts, row.account_id);
+  if (a && (!a.followers_at || row.on_date >= a.followers_at)) { try { const r = await db.update("bo_social_accounts", a.id, { followers: row.followers, followers_at: row.on_date }); S.d.bo_social_accounts = S.d.bo_social_accounts.map((x) => (x.id === a.id ? r : x)); } catch {} }
+}
+/* everything the Social media module needs from here */
+function socialCtx() {
+  const fn = async (body) => {
+    if (DEMO) return demoSocial(body);
+    try {
+      const { data, error } = await supabase.functions.invoke("social-publish", { body });
+      if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} return { error: m }; }
+      return data || {};
+    } catch (e) { return { error: e.message }; }
+  };
+  return {
+    S, db, root, render, esc, svg,
+    // "" as the prefix = a confirmation, shown in green; any other prefix = an error
+    toast: (m, pre) => { if (pre !== "") return toast(m, pre); const t = document.createElement("div"); t.className = "bo-toast bo-toast-ok"; t.setAttribute("role", "status"); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 4000); }, tile, chip, empty, sectionHead, addBtn, opts, byId, fmtD, teamName, teamOpts, campOpts, isManager, myTeamId, fn,
+    publish: (id) => fn({ action: "publish", post_id: id }),
+    reload: async (tables) => { for (const t of tables) { try { S.d[t] = await db.list(t); } catch {} } },
+    uploadMedia: async (file) => {
+      if (DEMO) return { url: URL.createObjectURL(file), name: file.name, type: file.type, path: "" };
+      const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-60);
+      const path = `posts/${new Date().toISOString().slice(0, 7)}/${Date.now()}-${safe}`;
+      const { error } = await supabase.storage.from("bo-social").upload(path, file, { contentType: file.type, upsert: false });
+      if (error) throw error;
+      return { url: supabase.storage.from("bo-social").getPublicUrl(path).data.publicUrl, name: file.name, type: file.type, path };
+    },
+  };
+}
+/* demo mode: pretend the networks answered (nothing leaves the browser) */
+async function demoSocial(body) {
+  if (body.action === "publish") {
+    const p = byId(S.d.bo_social_posts, body.post_id); if (!p) return { error: "Post not found." };
+    const results = { ...(p.results || {}) };
+    (p.account_ids || []).forEach((id) => { const a = byId(S.d.bo_social_accounts, id); if (!a || results[id]?.status === "published") return;
+      results[id] = a.token_set ? { status: "published", url: "https://example.org/demo-post", at: new Date().toISOString() } : { status: "manual", at: new Date().toISOString() }; });
+    const left = Object.values(results).some((r) => r.status === "manual");
+    await db.update("bo_social_posts", p.id, { results, status: left ? "partly_published" : "published", published_at: p.published_at || new Date().toISOString() });
+    return { ok: true, status: left ? "partly_published" : "published", results };
+  }
+  if (body.action === "set_token") { await db.update("bo_social_accounts", body.account_id, { token_set: true, connection: "api", external_id: body.external_id || null, status: "active" }); return { ok: true, name: "(demo)", followers: null }; }
+  if (body.action === "clear_token") { await db.update("bo_social_accounts", body.account_id, { token_set: false, connection: "manual" }); return { ok: true }; }
+  return { error: "Demo mode: networks aren't contacted." };
+}
+
 async function save(table, id, patch, rerender = true) {
   const row = byId(S.d[table], id);
   stamp(table, row, patch);
@@ -1349,6 +1409,7 @@ async function create(table, row, rerender = true) {
   try {
     const r = await db.insert(table, row);
     S.d[table] = [...S.d[table], r];
+    if (table === "bo_social_snapshots") await afterSocialSnapshot(r);
     refreshActivity();
     if (rerender) render();
     return true;

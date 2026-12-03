@@ -15,6 +15,11 @@
   if (/^#lp-faq/.test(location.hash) && !document.getElementById("faq")) { location.replace("resources.html#faq"); return; }
 
   var env = window.__CPA360_ENV || {};
+  /* remember where a visitor came from (social posts carry utm tags) for the enquiry's "source" */
+  try {
+    var sp = new URLSearchParams(location.search);
+    if (sp.get("utm_source")) sessionStorage.setItem("cpa360.utm", JSON.stringify({ s: sp.get("utm_source"), c: sp.get("utm_campaign") || "" }));
+  } catch (e) {}
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
@@ -99,7 +104,7 @@
     var v = function (n) { var x = (form.elements[n].value || "").trim(); return x || null; };
     var intent = (form.querySelector('input[name="intent"]:checked') || {}).value || "assessment";
     var payload = {
-      intent: intent, source: "website", contact_name: v("contact_name"), phone: v("phone"), email: v("email"),
+      intent: intent, source: (function () { try { var u = JSON.parse(sessionStorage.getItem("cpa360.utm") || "null"); if (u && u.s) return ("website · " + u.s + (u.c ? " / " + u.c : "")).replace(/[^\w ·\/.-]+/g, "").slice(0, 80); } catch (e) {} return "website"; })(), contact_name: v("contact_name"), phone: v("phone"), email: v("email"),
       role: v("role"), cpa_name: v("cpa_name"), province: v("province"), message: v("message"),
       challenges: [], hp: form.elements.website.value || "", consent_at: new Date().toISOString(),
     };

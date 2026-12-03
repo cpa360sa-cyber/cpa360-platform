@@ -213,3 +213,44 @@ tr.bo-click:hover td{background:var(--surface-2);}
   .bo-cal-item{font-size:0;padding:0;height:6px;border-left-width:6px;}
   .bo-hbars li{grid-template-columns:minmax(70px,110px) 1fr 24px 46px;}
 }
+
+/* ---------- Marketing → Social media ---------- */
+.bo-net{display:inline-grid;place-items:center;min-width:24px;height:20px;padding:0 4px;border-radius:6px;background:color-mix(in srgb,var(--net,#666) 14%,var(--surface));color:var(--net,#666);font-size:10.5px;font-weight:700;letter-spacing:.2px;vertical-align:middle;border:1px solid color-mix(in srgb,var(--net,#666) 30%,transparent);}
+:root[data-theme="dark"] .bo-net{color:#fff;background:color-mix(in srgb,var(--net,#666) 45%,var(--surface));}
+.bo-card-top .bo-net{margin-right:3px;}
+.bo-drawer.bo-drawer-wide{width:min(980px,100vw);}
+.bo-checks{display:flex;flex-wrap:wrap;gap:6px;}
+.bo-check{display:inline-flex;align-items:center;gap:7px;font-size:12.8px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink);padding:6px 10px;border:1px solid var(--border);border-radius:999px;cursor:pointer;background:var(--surface);}
+.bo-check input{width:16px;height:16px;accent-color:var(--brand);margin:0;}
+.bo-check .bo-muted{font-size:11px;}
+.field .bo-check{border:0;padding:0;background:none;}
+.bo-snips{margin-top:6px;gap:4px 12px;}
+.bo-variants{margin:6px 0 10px;border:1px solid var(--border);border-radius:12px;padding:10px 14px;background:var(--surface-2);}
+.bo-variants summary{cursor:pointer;font-weight:600;font-size:13px;}
+.bo-h3{font-size:14px;margin:16px 0 8px;font-family:var(--font-display);}
+.bo-previews{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));margin-bottom:10px;}
+.bo-preview{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:10px 12px;font-size:12.8px;line-height:1.5;overflow-wrap:anywhere;}
+.bo-preview p{margin:6px 0 4px;}
+.bo-preview img{width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-top:6px;}
+.bo-pv-head{display:flex;align-items:center;gap:7px;}
+.bo-pv-head span:last-child{margin-left:auto;font-size:11px;}
+.bo-media{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:6px;}
+.bo-media figure{margin:0;width:150px;}
+.bo-media img{width:150px;height:100px;object-fit:cover;border-radius:8px;border:1px solid var(--border);display:block;}
+.bo-media figcaption{font-size:11px;color:var(--ink-muted);overflow-wrap:anywhere;}
+.bo-kit{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
+.bo-kit .btn{padding:4px 10px;font-size:11.5px;}
+.bo-metric{width:72px;padding:5px 6px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px;}
+.bo-up{color:var(--status-good);font-weight:600;} .bo-down{color:var(--status-critical);font-weight:600;}
+.bo-err{color:var(--critical);}
+.bo-nowrap{white-space:nowrap;}
+.bo-wrap{flex-wrap:wrap;}
+.bo-mt-s{margin-top:6px;}
+.msg.warn{background:var(--status-warning-tint);color:var(--status-warning);}
+.bo-soc-note{margin:0 0 12px;}
+.bo-cal-item.bo-ci-social{border-left:3px solid var(--brand-2);}
+.bo-c-failed{background:var(--critical);}
+.bo-toolbar .btn.primary{width:auto;}
+.field label.bo-check{text-transform:none;letter-spacing:0;font-size:12.8px;font-weight:500;color:var(--ink);}
+.bo-check .bo-muted{text-transform:none;}
+.bo-toast.bo-toast-ok{background:var(--status-good);color:#fff;}

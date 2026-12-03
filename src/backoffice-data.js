@@ -18,6 +18,7 @@ const ORDER = {
   bo_tickets: ["opened_at", false], bo_risks: ["sort", true], bo_decisions: ["sort", true],
   bo_kpis: ["sort", true], bo_kpi_readings: ["period", false], bo_settings: ["key", true],
   bo_campaigns: ["sort", true], bo_content: ["publish_date", true], bo_events: ["event_date", true],
+  bo_social_accounts: ["sort", true], bo_social_posts: ["created_at", false], bo_social_snapshots: ["on_date", true],
 };
 
 /* ---------- live adapter ---------- */

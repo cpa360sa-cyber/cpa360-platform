@@ -193,7 +193,25 @@ export function demoSeed() {
   ];
   clients[0].org_id = "org-1";
 
+  // social media (demo): two connected accounts, three posted by hand, a few posts and follower history
+  const sa = [
+    ["facebook", "CPA360 South Africa", "@cpa360sa", true, 640], ["linkedin", "CPA360", "cpa360", true, 410], ["instagram", "cpa360sa", "@cpa360sa", false, 220],
+    ["x", "CPA360", "@cpa360sa", false, 95], ["whatsapp", "CPA360 channel", "", false, 380],
+  ].map(([network, name, handle, token, f], i) => ({ id: id("sa"), network, name, handle, url: "", connection: token ? "api" : "manual", token_set: token, status: "active", followers: f, followers_at: day(-2), owner_id: BD, sort: i, created_at: ts(-60) }));
+  const snaps = sa.flatMap((a) => [[-62, 0.8], [-32, 0.9], [-2, 1]].map(([d, k]) => ({ id: id("ss"), account_id: a.id, on_date: day(d), followers: Math.round(a.followers * k) })));
+  const sp = [
+    { title: "AGM season: five things to prepare", status: "published", body: "AGM season is here. Five things every CPA committee should prepare: notice, agenda, quorum list, financial statements and minutes of the last AGM.", published_at: ts(-6), ids: [0, 1, 4],
+      results: { 0: "published", 1: "published", 4: "manual" }, metrics: { 0: { reach: 1800, reactions: 64, comments: 9, shares: 12, clicks: 41 }, 1: { reach: 950, reactions: 38, comments: 4, shares: 6, clicks: 22 } } },
+    { title: "Free assessment — book now", status: "scheduled", body: "Is your CPA up to date with its AGM, register and returns? Book a free assessment.", scheduled_at: ts(2), ids: [0, 1, 3] },
+    { title: "Household verification explained", status: "review", body: "Why verifying every household matters — and how CPA360 helps committees do it.", ids: [0, 1, 2] },
+    { title: "Draft: funder update", status: "draft", body: "", ids: [1] },
+  ].map((p) => ({ id: id("sp"), title: p.title, body: p.body, variants: {}, link_url: "https://cpa360sa-cyber.github.io/cpa360-platform/contact.html", utm: true, media: [],
+    account_ids: p.ids.map((i) => sa[i].id), status: p.status, scheduled_at: p.scheduled_at || null, published_at: p.published_at || null, campaign_id: null, needs_consent: false, consent_status: "not_needed", committee_approved: false, owner_id: BD,
+    results: Object.fromEntries(Object.entries(p.results || {}).map(([i, st]) => [sa[i].id, { status: st, url: st === "published" ? "https://example.org/demo-post" : null, at: p.published_at }])),
+    metrics: Object.fromEntries(Object.entries(p.metrics || {}).map(([i, m]) => [sa[i].id, m])), created_at: ts(-8) }));
+
   return {
+    bo_social_accounts: sa, bo_social_posts: sp, bo_social_snapshots: snaps,
     bo_team: team, bo_milestones: ms, bo_clients: clients, bo_tasks: tasks, bo_visits: visits, bo_tickets: tickets,
     bo_decisions: decisions, bo_risks: risks, bo_kpis: kpis, bo_kpi_readings: readings,
     bo_campaigns: campaigns, bo_content: content, bo_events: events,
