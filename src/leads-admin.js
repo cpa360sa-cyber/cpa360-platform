@@ -72,10 +72,11 @@ function rowHtml(r) {
   const disabled = BUSY.has(r.id) ? "disabled" : "";
   return `<tr data-id="${esc(r.id)}">
     <td class="mono">${date}</td>
-    <td><b>${esc(r.cpa_name)}</b>${r.province ? `<div style="font-size:12px;color:var(--ink-2)">${esc(r.province)}</div>` : ""}</td>
-    <td>${esc(r.contact_name)}<div style="font-size:12px;color:var(--ink-2)">
-      <a href="mailto:${esc(r.email)}">${esc(r.email)}</a>${r.phone ? " · " + esc(r.phone) : ""}</div></td>
-    <td style="text-transform:capitalize">${esc(r.intent || "")}</td>
+    <td><b>${esc(r.cpa_name || "—")}</b>${r.province ? `<div style="font-size:12px;color:var(--ink-2)">${esc(r.province)}</div>` : ""}</td>
+    <td>${esc(r.contact_name)}${r.role ? ` <span style="font-size:12px;color:var(--ink-2)">(${esc(r.role)})</span>` : ""}<div style="font-size:12px;color:var(--ink-2)">
+      ${[r.email ? `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : "", r.phone ? `<a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ""))}">${esc(r.phone)}</a>` : ""].filter(Boolean).join(" · ")}</div>
+      ${r.message ? `<div style="font-size:12px;color:var(--ink-2);max-width:42ch;white-space:pre-line;">${esc(r.message)}</div>` : ""}</td>
+    <td style="text-transform:capitalize">${esc(String(r.intent || "").replace(/_/g, " "))}${r.source === "website" ? `<div style="font-size:11px;color:var(--ink-2);text-transform:none;">website</div>` : ""}</td>
     <td><select class="role-pill" data-status-for="${esc(r.id)}" ${disabled}
         style="border:1px solid var(--border);background:var(--surface);color:var(--ink)">
         ${STATUSES.map((s) => `<option value="${s}"${s === r.status ? " selected" : ""}>${cap(s)}</option>`).join("")}

@@ -307,7 +307,7 @@ function renderShell() {
               <div class="tb-pop" id="notif-pop" hidden><div class="tb-pop-head">Needs attention</div><div id="notif-body"></div></div>
             </div>
             ${ASSISTANT_ON ? `<button class="tb-icon" id="tb-assistant" type="button" aria-label="Assistant">${svg("spark")}<span class="tb-dot" id="asst-dot" hidden></span></button>` : ""}
-            <a class="tb-icon" id="tb-help" href="./index.html#lp-faq" target="_blank" rel="noopener" aria-label="Help">${svg("help")}</a>
+            <a class="tb-icon" id="tb-help" href="./resources.html#faq" target="_blank" rel="noopener" aria-label="Help">${svg("help")}</a>
             <div class="tb-icon-wrap">
               <button class="tb-icon tb-avatar" id="tb-profile" type="button" aria-label="Account">${esc(avatar)}</button>
               <div class="tb-pop tb-pop-r" id="profile-pop" hidden>
