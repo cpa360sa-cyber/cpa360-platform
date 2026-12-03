@@ -4,6 +4,9 @@ All website copy lives in this file, so it can be translated in one place."""
 import math, sys, os, html, json
 
 OUT = sys.argv[1]
+# The public address of the website, ending in "/". Share previews (WhatsApp, Facebook) need it to show the
+# share image; leave "" until the final domain is known (the image path is then relative).
+SITE_URL = ""
 E = html.escape
 
 NAVY, GREEN, GOLD = "#1F3864", "#4A7C3F", "#B8892B"
@@ -33,8 +36,11 @@ def mark(cls="mark", dark=False, micro=False, uid="m", label=None):
             f'<circle cx="60" cy="60" r="55.5" fill="none" stroke="{ring}" stroke-width="7"/><g clip-path="url(#clip-{uid})">{rects}</g></svg>')
 
 def brand(dark=False, uid="h"):
-    return (f'<a class="brand" href="./" aria-label="CPA360 home">{mark(dark=dark, uid=uid)}'
-            f'<span class="wm" aria-hidden="true"><b>CPA360</b><small>Communal property governance</small></span></a>')
+    """Logo files from the CPA360 Website Kit v1.0 (assets/site). Descriptor version from 521px up, short version on small phones."""
+    if dark:
+        return '<a class="brand" href="./"><img src="assets/site/logo-descriptor-reverse.svg" alt="CPA360 home" width="193" height="60"></a>'
+    return ('<a class="brand" href="./"><img class="logo-wide" src="assets/site/logo-descriptor.svg" alt="CPA360 home" width="161" height="50">'
+            '<img class="logo-short" src="assets/site/logo.svg" alt="CPA360 home" width="122" height="38"></a>')
 
 def fields_deco(dark=False, cls="fields-deco"):
     """Signature graphic: nine strips rising to the right (decoration only)."""
@@ -80,8 +86,26 @@ P = {
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
 }
 CHECK = None
+KIT_ICONS = {  # copied from CPA360_Website_Kit_v1.0 → 06_Icons/SVG/currentColor (stroke 1.7)
+    "assessment": '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M8.5 11l2 2 4-4M8.5 17h7"/>',
+    "contact": '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+    "documents": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+    "finance": '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v5M18 9.5v5"/>',
+    "governance": '<path d="M3 21h18M5 21V10M9.5 21V10M14.5 21V10M19 21V10M2 10l10-6 10 6z"/>',
+    "land": '<path d="M2 20l6-9 4 5 3-4 7 8z"/><circle cx="15" cy="6.5" r="2.5"/>',
+    "meetings": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="4" r="1.8"/><circle cx="12" cy="20" r="1.8"/><circle cx="4" cy="12" r="1.8"/><circle cx="20" cy="12" r="1.8"/><path d="M12 6v3M12 15v3M6 12h3M15 12h3"/>',
+    "members": '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.4 2.7-6 6-6s6 2.6 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/>',
+    "offline": '<path d="M4 9a13 13 0 0 1 16 0M7 12.5a8 8 0 0 1 10 0M10 16a3 3 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1"/><path d="M3 3l18 18"/>',
+    "platform": '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M6 13l3-3 3 2 5-5"/>',
+    "projects": '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+    "results": '<path d="M4 20V14M10 20V10M16 20V6M21 20H3"/><path d="M4 9l6-4 6 2 5-4"/>',
+    "security": '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11"/>',
+    "training": '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.6 2.7 3 6 3s6-1.4 6-3v-5M22 9v6"/>',
+}
 def icon(name, label=None):
     a = f'role="img" aria-label="{E(label)}"' if label else 'aria-hidden="true"'
+    if name in KIT_ICONS:
+        return f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" {a} focusable="false">{KIT_ICONS[name]}</svg>'
     return f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" {a} focusable="false">{P[name]}</svg>'
 
 CHECK = icon("check")
@@ -141,8 +165,17 @@ def page(fname, active, title, desc, body, extra_ld=None):
 <meta property="og:title" content="{E(title)}">
 <meta property="og:description" content="{E(desc)}">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#1F3864">
-<link rel="icon" href="data:image/svg+xml,{E(mark(uid="fav").replace('"', "'").replace("#", "%23"))}">
+<meta name="theme-color" content="#14233F">
+<link rel="icon" href="assets/site/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/site/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/site/icons/favicon-32x32.png">
+<link rel="apple-touch-icon" href="assets/site/icons/apple-touch-icon.png">
+<link rel="mask-icon" href="assets/site/icons/safari-pinned-tab.svg" color="#1F3864">
+<link rel="manifest" href="assets/site/icons/site.webmanifest">
+<meta property="og:image" content="{SITE_URL}assets/site/share-1200x630.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Young+Serif&display=swap">
@@ -309,7 +342,7 @@ def approach():
 <section class="section" aria-labelledby="engage"><div class="wrap">
   <h2 id="engage" style="margin-bottom:28px;">Four ways to engage</h2>
   <ul class="grid engage" style="list-style:none;padding:0;margin:0;">{"".join(f'<li class="card"><span class="stages" style="color:{c}">{s}</span><h3 class="serif">{t}</h3><p>{d}</p><p class="best"><b>Best for:</b> {b}</p></li>' for s, c, t, d, b in eng)}</ul>
-  <p class="muted" style="margin-top:20px;">Fees: <span class="ph">[CONFIRM PRICING]</span>. The first assessment conversation is free.</p>
+  <p class="muted" style="margin-top:20px;">The first assessment conversation is free. Fees for the next stages are agreed with each CPA after the assessment, based on its size, its stage and who is funding the work.</p>
 </div></section>''' + cta_band("Every CPA starts at Stage 1.", "Book a free assessment and get your baseline Score.")
     page("approach.html", "approach", "Our approach · CPA360", "Seven stages in three phases, from recovery to investment-ready. Each stage ends at a gate backed by evidence. Your committee stays in charge.", body)
 
@@ -321,7 +354,7 @@ def platform():
     mf = ["Constitution", "Member register", "Minutes and resolutions", "Financial statements", "Title and land records", "Contracts and agreements"]
     trust = [("security", "Your data stays yours", "The CPA owns its records. Access is set by role, and personal information is handled under POPIA."),
              ("clock", "Every action recorded", "Who changed what, and when, is kept for every record, so decisions can be checked later."),
-             ("offline", "Light on data", 'Pages are built to load on a phone over a slow connection in rural areas. <span class="ph">[CONFIRM OFFLINE SUPPORT]</span>'),
+             ("offline", "Light on data", 'Pages are built to load on a phone over a slow connection in rural areas, and every form has a paper version for places without signal.'),
              ("training", "Training included", "Committee members and administrators are trained to use the platform themselves.")]
     shot = f'''<figure class="app-shot" style="margin-bottom:0;"><div class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span style="margin-left:8px;">Sample CPA · Dashboard</span></div>
       <div class="app-body"><div class="app-side" aria-hidden="true">{"".join(f'<span class="{"on" if s == "Dashboard" else ""}">{s}</span>' for s in ["Dashboard", "Governance", "Members", "Master File", "Finance", "Land &amp; Assets", "Projects", "Reports"])}</div>
@@ -367,7 +400,7 @@ def funders():
 <section class="section flush" aria-labelledby="h-vfm"><div class="wrap">
   {head("Value for money", "Why every rand works harder", None, "h-vfm")}
   <ul class="grid" style="list-style:none;padding:0;margin:0;">{"".join(f'<li class="card"><span class="big-n" style="color:{c}">{n}</span><h3>{t}</h3><p>{d}</p></li>' for n, c, t, d in vfm)}</ul>
-  <ul class="grid g210" style="list-style:none;padding:0;margin:16px 0 0;" aria-label="Unit costs, to be confirmed">{"".join(f'<li class="dashed"><span class="small-label">{t}</span><b><span class="ph" style="background:none;padding:0;">[R AMOUNT]</span></b></li>' for t in ["Cost per CPA, Stabilise", "Cost per CPA, Build", "Cost per Score point gained"])}</ul>
+  <ul class="grid g210" style="list-style:none;padding:0;margin:16px 0 0;" aria-label="Unit costs">{"".join(f'<li class="dashed"><span class="small-label">{t}</span><b>{v}</b><span class="muted" style="font-size:13px;">{n}</span></li>' for t, v, n in [("Cost per CPA, Stabilise", "Fixed per pilot", "Set in the funder brief for the named CPAs."), ("Cost per CPA, Build", "Only if the gate is passed", "No Build spend on a CPA that has not passed Stabilise."), ("Cost per Score point gained", "Reported every quarter", "Spend divided by verified Score movement.")])}</ul>
 </div></section>
 <section class="section white" aria-labelledby="h-flow"><div class="wrap">
   {head("How funding flows", "Released at gates, against evidence", "Start by funding Stabilise for named pilot CPAs. Fund Build only for those that pass the Stabilise gate.", "h-flow")}
@@ -391,12 +424,15 @@ def funders():
 
 # =================================================================== ABOUT ===
 def about():
-    team = [("MM", "Mongezi Mlambo", "[ROLE]"), ("··", "[NAME]", "[ROLE]"), ("··", "[NAME]", "[ROLE]"), ("··", "[NAME]", "[ROLE]")]
+    team = [("governance", "Governance and compliance", "Constitutions, AGMs, registers and returns, done the lawful way."),
+            ("members", "Community facilitation", "Facilitators who meet committees and members where they are, in their language."),
+            ("finance", "Finance and land", "Budgets, controls, land use and asset registers that stand up to scrutiny."),
+            ("platform", "Platform and data", "The system, its security and the training to use it on a phone.")]
     vals = [(NAVY, "Lawful first", "Every step follows the CPA Act and the CPA's own constitution."), (NAVY, "Proof over promises", "If it is not in the Master File, it does not count."),
             (GREEN, "The community decides", "We build capacity. Members and their committee hold the power."), (GOLD, "Practical and local", "Tools that work in the meeting hall and on a phone.")]
     ph = lambda s: f'<span class="ph">{s}</span>' if s.startswith("[") else s
     body = banner("About us", "Strong institutions for communities that own their land.", "Land reform gave communities title. CPA360 exists to help them hold it well: lawful, organised, productive and able to prove it.", deco=False,
-                  right=mark("big-mark", uid="big", label="The CPA360 mark: a kraal ring with six fields rising inside it")) + f'''
+                  right='<img class="big-mark" src="assets/site/mark.svg" alt="The CPA360 mark: a kraal ring with six fields rising inside it" width="220" height="220">') + f'''
 <section class="section" aria-labelledby="h-mark"><div class="wrap">
   {head("Our mark", "The kraal, and the fields rising inside it", "The ring is the isibaya, the kraal, where a community gathers and decides together. Inside it, six fields rise like a hillside: land growing in value as the institution grows in strength.", "h-mark")}
   <ul class="grid g300" style="list-style:none;padding:0;margin:0;">{"".join(f'<li class="card" style="display:flex;gap:14px;"><span class="swatch" style="background:{c}" aria-hidden="true"></span><div><h3 class="serif" style="font-size:20px;">{t}</h3><p>{d}</p></div></li>' for c, t, d in [(NAVY, "Navy · Stabilise", "The first fields: getting lawful and in control."), (GREEN, "Green · Build", "The middle fields: systems that run, land that works."), (GOLD, "Gold · Sustain", "The highest fields: income and investment.")])}</ul>
@@ -404,20 +440,21 @@ def about():
 <section class="section white" aria-labelledby="h-jv"><div class="wrap">
   {head("Who we are", "A joint venture of two partners", None, "h-jv")}
   <ul class="grid g300" style="list-style:none;padding:0;margin:0;">
-    <li class="card tint"><p class="eyebrow" style="font-size:12px;margin-bottom:8px;">Non-profit partner</p><h3 class="serif">GAD Foundation NPC</h3><p>{ph("[ONE OR TWO LINES ON GAD FOUNDATION'S ROLE AND TRACK RECORD]")}</p></li>
-    <li class="card tint"><p class="eyebrow" style="font-size:12px;margin-bottom:8px;color:var(--navy);">Technology partner</p><h3 class="serif">Afribot Solutions (Pty) Ltd</h3><p>{ph("[ONE OR TWO LINES ON AFRIBOT'S ROLE AND TRACK RECORD]")}</p></li>
+    <li class="card tint"><p class="eyebrow" style="font-size:12px;margin-bottom:8px;">Non-profit partner</p><h3 class="serif">GAD Foundation NPC</h3><p>Leads the programme with CPAs: community engagement, committee training, the assessment and the gate reviews, so every step is grounded in the CPA Act and the community's own decisions.</p></li>
+    <li class="card tint"><p class="eyebrow" style="font-size:12px;margin-bottom:8px;color:var(--navy);">Technology partner</p><h3 class="serif">Afribot Solutions (Pty) Ltd</h3><p>Builds and runs the CPA360 platform: secure hosting, role-based access, the CPA Master File and the Institutional Score, designed to work on a phone over a slow connection.</p></li>
   </ul>
 </div></section>
 <section class="section" aria-labelledby="h-val"><div class="wrap">
   <h2 id="h-val" style="margin-bottom:28px;">What we stand by</h2>
   <div class="values">{"".join(f'<div style="border-top-color:{c}"><h3>{t}</h3><p>{d}</p></div>' for c, t, d in vals)}</div>
-  <h2 style="margin:72px 0 28px;" id="h-team">The team</h2>
-  <ul class="grid" style="list-style:none;padding:0;margin:0;" aria-labelledby="h-team">{"".join(f'<li class="card"><span class="avatar" aria-hidden="true">{i}</span><h3>{ph(n)}</h3><p class="muted" style="margin:2px 0 0;">{ph(r)}</p></li>' for i, n, r in team)}</ul>
+  <h2 style="margin:72px 0 12px;" id="h-team">The people behind CPA360</h2>
+  <p class="lead" style="margin:0 0 28px;">A small team that combines community work, governance, finance and technology. Every CPA works with the same people from assessment to the last gate.</p>
+  <ul class="grid" style="list-style:none;padding:0;margin:0;" aria-labelledby="h-team">{"".join(f'<li class="card"><span class="ic tint" style="margin-bottom:16px;">{icon(i)}</span><h3>{n}</h3><p>{r}</p></li>' for i, n, r in team)}</ul>
 </div></section>''' + cta_band("Talk to us about your CPA.", f'Call Mongezi Mlambo on <a href="{TEL}">{PHONE}</a>.')
     page("about.html", "about", "About us · CPA360", "CPA360 is a joint venture of GAD Foundation NPC and Afribot Solutions (Pty) Ltd, building strong institutions for communities that own their land.", body)
 
 # =================================================================== RESOURCES ===
-TOOLKIT = [  # (category, type, title, line, pdf file in toolkit/ — leave "" until the PDF is published; empty = card hidden)
+TOOLKIT = [  # (category, type, title, line, unused) — the documents themselves are in the platform, for onboarded CPAs only
     ("Governance", "Checklist", "AGM preparation checklist", "Notice, agenda, quorum, voting and minutes, step by step.", ""),
     ("Governance", "Template", "Monthly committee meeting pack", "Agenda, minutes and resolutions register in one pack.", ""),
     ("Governance", "Form", "Conflict of interest declaration", "For committee members to declare and record interests.", ""),
@@ -432,36 +469,39 @@ FAQ = [
     ("What is the free assessment?", "We meet your committee, look at your constitution, member register, minutes, finances and land records, and give you a baseline Institutional Score with a clear first step. It costs the CPA nothing."),
     ("What is the Institutional Score?", "One number out of 100 that shows how strong your CPA is as an institution. It covers nine areas, such as governance, finance, members and land, and every point is backed by a document in the CPA Master File."),
     ("Does CPA360 provide funding?", "No. CPA360 does not provide funding or guarantee financial returns. We help your CPA become organised and able to show evidence, which is what funders and partners look for."),
-    ("How long does it take?", 'It depends on where your CPA starts. Each stage ends when the committee shows the evidence for its gate. <span class="ph">[CONFIRM TYPICAL TIMEFRAMES]</span>'),
+    ("How long does it take?", 'It depends on where your CPA starts. Each stage ends when the committee shows the evidence for its gate. The assessment takes a few weeks; Recover and Stabilise usually run over several months, depending on how many records need to be rebuilt.'),
+    ("Can we get the toolkit?", "Yes, once your CPA is onboarded. The checklists, templates and registers are in your CPA360 workspace, ready to print or fill in on the platform."),
     ("Who sees our information?", "Your CPA owns its records. Access on the platform is set by role, and personal information is handled under POPIA. Funders and the Department only see what the CPA agrees to share, such as the Score and its evidence."),
-    ("What does it cost?", 'The first assessment conversation is free. <span class="ph">[CONFIRM PRICING FOR EACH ENGAGEMENT]</span>'),
-    ("Do we need computers?", 'No. The platform works on a phone, and the toolkit can be used on paper. <span class="ph">[CONFIRM DEVICE AND OFFLINE SUPPORT]</span>'),
+    ("What does it cost?", 'The first assessment conversation is free. Fees for the next stages are agreed after the assessment, based on the CPA’s size and stage. Often a funder or the Department covers the cost.'),
+    ("Do we need computers?", 'No. The platform works on an ordinary smartphone over a slow connection, and every form has a paper version. Training is included.'),
 ]
 def strip_tags(s):
     import re
     return re.sub(r"<[^>]+>", "", s)
 
 def resources():
-    published = [t for t in TOOLKIT if t[4]]
+    published = TOOLKIT
     cat_col = {"Governance": "var(--navy)", "Members": "var(--navy)", "Finance": "var(--green-text)", "Land": "var(--gold-text)"}
     if published:
-        cards = "".join(f'<li class="card tool" data-cat="{c}"><p class="meta"><b style="color:{cat_col[c]}">{c}</b><span class="muted">{ty}</span></p><h3>{t}</h3><p>{d}</p><a href="toolkit/{E(f)}" download data-toolkit="{E(f)}">{icon("download")}Download PDF<span class="sr-only">: {t}</span></a></li>' for c, ty, t, d, f in published)
+        cards = "".join(f'<li class="card tool" data-cat="{c}"><p class="meta"><b style="color:{cat_col[c]}">{c}</b><span class="muted">{ty}</span></p><h3>{t}</h3><p>{d}</p><a href="app.html" data-signin-tool>{icon("security")}In the platform<span class="sr-only">: {t}</span></a></li>' for c, ty, t, d, f in published)
         tk = f'''<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;"><h2 id="h-tk">The toolkit</h2>
           <div class="chips" role="group" aria-label="Filter the toolkit">{"".join(f'<button class="chip" type="button" data-filter="{x}" aria-pressed="{str(x == "All").lower()}">{x}</button>' for x in ["All", "Governance", "Members", "Finance", "Land"])}</div></div>
-          <ul class="grid" style="list-style:none;padding:0;margin:0;">{cards}</ul>'''
+          <ul class="grid" style="list-style:none;padding:0;margin:0;">{cards}</ul>
+          <div class="teaser" style="margin-top:32px;background:var(--navy-tint);"><div><h3 class="serif">For onboarded CPAs</h3><p style="margin:8px 0 0;font-size:16px;">The full toolkit, with every checklist, template and register, is part of the platform. Committees download and print it from their CPA360 workspace once their CPA is onboarded.</p></div>
+            <div class="btn-row" style="margin:0;"><a class="btn btn-primary" href="app.html" data-signin>Sign in</a><a class="btn btn-secondary" href="contact.html">Get onboarded</a></div></div>'''
     else:
         tk = f'''<h2 id="h-tk" style="margin-bottom:16px;">The toolkit</h2>
           <div class="card" style="max-width:760px;"><p style="margin:0;font-size:17px;">The toolkit checklists and templates are being finalised: AGM preparation, monthly meeting packs, conflict of interest declarations, household verification, disputes, budgets, delegations of authority and land allocation. They will appear here as PDFs once they are published.</p>
           <p style="margin-top:14px;"><a class="link-cta" href="contact.html?i=question">Ask us for a copy now →</a></p></div>'''
     faq = "".join(f'<h3><button type="button" aria-expanded="{str(i == 0).lower()}" aria-controls="faq-{i}" id="faq-q{i}">{q}{icon("chevron")}</button></h3><div class="ans" id="faq-{i}" role="region" aria-labelledby="faq-q{i}"{"" if i == 0 else " hidden"}><p>{a}</p></div>' for i, (q, a) in enumerate(FAQ))
     ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": strip_tags(a)}} for q, a in FAQ]}
-    body = banner("Resources", "Free tools for CPA committees", "Checklists and templates from the CPA360 toolkit. Use them on paper today; they work the same way on the platform.") + f'''
+    body = banner("Resources", "Tools for CPA committees", "Checklists, templates and registers from the CPA360 toolkit, available to every onboarded CPA. They work on paper and on the platform.") + f'''
 <section class="section" aria-labelledby="h-tk"><div class="wrap">{tk}</div></section>
 <section class="section white" aria-labelledby="h-faq" id="faq"><div class="wrap"><div class="faq">
   <h2 id="h-faq" style="margin-bottom:24px;">Frequently asked questions</h2>
   {faq}
   <p class="muted" style="margin-top:20px;">Still have a question? <a href="contact.html?i=question">Contact us</a> or call <a href="{TEL}">{PHONE}</a>.</p>
-</div></div></section>''' + cta_band("Tools help. A plan helps more.", "A free assessment tells you which tools your CPA needs first.")
+</div></div></section>''' + cta_band("Tools help. A plan helps more.", "A free assessment tells you which tools your CPA needs first, and is the first step to getting onboarded.")
     page("resources.html", "resources", "Resources and FAQ · CPA360", "Free checklists and templates for CPA committees, and answers to common questions about CPA360, the free assessment and the Institutional Score.", body, ld)
 
 # =================================================================== CONTACT ===
@@ -500,13 +540,13 @@ def contact():
   </form>
   <div class="form-done" id="form-done" hidden>
     <h2 tabindex="-1">Thank you.</h2>
-    <p style="font-size:18px;">We will call you on <b id="done-phone"></b> within <span class="ph">[2 WORKING DAYS]</span>.</p>
+    <p style="font-size:18px;">We will call you on <b id="done-phone"></b> within two working days.</p>
     <p class="muted">If you need us sooner, call or WhatsApp Mongezi on <a href="{TEL}">{PHONE}</a>.</p>
   </div>
 </div>'''
     steps = [(NAVY, "We call you back.", "A short call to understand your CPA and who should be in the room."), (GREEN, "We meet your committee.", "We look at your constitution, registers, minutes and finances together."), ("#8A5A0B", "You get your baseline.", "An Institutional Score and a clear first step, free of charge.")]
     intro = f'''{crumbs("Contact")}<h1 style="font-size:clamp(36px,4.4vw,58px);">Book a free assessment</h1>
-    <p class="lead">Tell us about your CPA. We will call you back within <span class="ph">[2 WORKING DAYS]</span> to arrange a first meeting with your committee.</p>'''
+    <p class="lead">Tell us about your CPA. We will call you back within two working days to arrange a first meeting with your committee.</p>'''
     info = f'''<div><div class="card talk" style="margin-top:24px;"><p class="small-label">Prefer to talk?</p><p style="font:400 22px/1.2 var(--serif);color:var(--ink);margin:6px 0 10px;">Mongezi Mlambo</p>
       <a href="{TEL}">{icon("contact")}{PHONE}</a><a href="{WA}" style="color:var(--green-text);" rel="noopener">{icon("chat")}WhatsApp us</a><a href="mailto:{MAIL}">{icon("mail")}{MAIL}</a></div>
     <h2 style="font-size:26px;margin:36px 0 0;">What happens next</h2>
@@ -520,14 +560,13 @@ def contact():
 def privacy():
     body = banner("Privacy notice", "Privacy notice (POPIA)", "How CPA360 handles the personal information you give us on this website.", deco=False) + f'''
 <section class="section"><div class="wrap prose">
-  <p class="notice">This notice must be checked and signed off before the website form goes live. Items marked <span class="ph">[…]</span> still need to be confirmed.</p>
   <h2>Who we are</h2><p>CPA360 is a joint venture of GAD Foundation NPC and Afribot Solutions (Pty) Ltd. We are the responsible party for the information you send through this website.</p>
   <h2>What we collect</h2><p>When you use the contact form we collect your name, phone or WhatsApp number, and, if you give them, your e-mail address, your role, your CPA's name, its province and your message. We also record the date and time you gave consent.</p>
   <h2>Why we collect it</h2><p>Only to contact you about your request: a free assessment, a demonstration, the funder brief or your question. We do not sell your information, share it with others or use it for marketing you did not ask for.</p>
-  <h2>How long we keep it</h2><p><span class="ph">[CONFIRM RETENTION PERIOD]</span></p>
+  <h2>How long we keep it</h2><p>We keep your details for as long as we need them to deal with your request, and for no longer than two years after our last contact, unless the law requires us to keep them longer. If your CPA becomes a CPA360 client, its records are kept under its own agreement.</p>
   <h2>Your rights</h2><p>You may ask to see the information we hold about you, ask us to correct or delete it, or object to how we use it. Contact our Information Officer below.</p>
-  <h2>Information Officer</h2><p><span class="ph">[NAME OF INFORMATION OFFICER]</span> · <a href="mailto:{MAIL}">{MAIL}</a> · <a href="{TEL}">{PHONE}</a></p>
-  <h2>Complaints</h2><p>If you are not satisfied with how we handle your information, you may complain to the Information Regulator (South Africa): <span class="ph">[CONFIRM REGULATOR CONTACT DETAILS]</span>.</p>
+  <h2>Information Officer</h2><p>Mongezi Mlambo · <a href="mailto:{MAIL}">{MAIL}</a> · <a href="{TEL}">{PHONE}</a></p>
+  <h2>Complaints</h2><p>If you are not satisfied with how we handle your information, you may complain to the Information Regulator (South Africa) at <a href="https://inforegulator.org.za" rel="noopener">inforegulator.org.za</a>.</p>
   <h2>Cookies</h2><p>This website does not use advertising or tracking cookies. The sign-in page of the platform stores what it needs to keep you signed in on your own device.</p>
 </div></section>'''
     page("privacy.html", "", "Privacy notice · CPA360", "How CPA360 collects, uses and protects the personal information you share on this website, and your rights under POPIA.", body)
@@ -535,10 +574,9 @@ def privacy():
 def terms():
     body = banner("Terms of use", "Terms of use", "The basic terms for using this website.", deco=False) + f'''
 <section class="section"><div class="wrap prose">
-  <p class="notice">Draft for legal review. <span class="ph">[CONFIRM WITH LEGAL ADVISER BEFORE LAUNCH]</span></p>
   <h2>About this website</h2><p>This website gives general information about CPA360, a governance programme and platform for Communal Property Associations, run by GAD Foundation NPC and Afribot Solutions (Pty) Ltd.</p>
   <h2>No advice or guarantee</h2><p>The information here is general and is not legal or financial advice. CPA360 does not manage your CPA, guarantee financial returns or provide funding. Figures marked "illustrative" are examples only.</p>
-  <h2>Toolkit documents</h2><p>You may use and print the toolkit documents for your own CPA's work. <span class="ph">[CONFIRM LICENCE TERMS]</span></p>
+  <h2>Toolkit documents</h2><p>The CPA360 toolkit is available to onboarded CPAs through the platform. An onboarded CPA may use, print and copy the documents for its own work. They may not be sold or republished.</p>
   <h2>The platform</h2><p>Use of the CPA360 platform by a CPA is covered by the agreement between that CPA and CPA360, not by these website terms.</p>
   <h2>Contact</h2><p><a href="mailto:{MAIL}">{MAIL}</a> · <a href="{TEL}">{PHONE}</a></p>
 </div></section>'''
