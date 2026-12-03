@@ -10,8 +10,8 @@ const esc = (s) => (s == null ? "" : String(s)).replace(/[&<>"']/g, (m) =>
 
 const BRAND = `
   <div class="auth-brand">
-    <div class="auth-mark"><img src="./assets/logo-cpa360.webp" alt="CPA360"></div>
-    <div><b>CPA360&trade;</b><span>Institutional Operating System</span></div>
+    <div class="auth-mark"><img src="./assets/site/mark.svg" alt="CPA360"></div>
+    <div><b>CPA360</b><span>Communal property governance</span></div>
   </div>`;
 
 const COPY = {
@@ -45,8 +45,8 @@ export function renderAuth(root, mode = "signin", onSignedIn, ctx = {}) {
     <div class="auth-split">
       <aside class="auth-hero">
         <div class="ah-brand">
-          <div class="ah-mark"><img src="./assets/logo-cpa360.webp" alt="CPA360"></div>
-          <div><b>CPA360&trade;</b><span>A GAD Foundation Programme</span></div>
+          <div class="ah-mark"><img src="./assets/site/mark-reverse.svg" alt="CPA360"></div>
+          <div><b>CPA360</b><span>Communal property governance</span></div>
         </div>
         <h2>Your CPA Institutional Operating System.</h2>
         <p class="ah-sub">Governance, beneficiaries, land, finance, productivity and commercialisation — one institutional view, one score, one journey.</p>
@@ -55,7 +55,7 @@ export function renderAuth(root, mode = "signin", onSignedIn, ctx = {}) {
           <li>Turn every gap into a tracked action with an owner and evidence</li>
           <li>Build the record funders, regulators and banks ask for</li>
         </ul>
-        <p class="ah-tag">Stronger CPAs. Brighter Futures.</p>
+        <p class="ah-tag">Governance you can prove.</p>
       </aside>
       <div class="auth-side"><div class="auth-card">
         ${BRAND}

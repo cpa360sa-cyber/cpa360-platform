@@ -272,8 +272,8 @@ function renderShell() {
       <div class="nav-scrim" id="nav-scrim"></div>
       <aside class="sidebar">
         <div class="sb-brand">
-          <span class="sb-mark"><img src="./assets/logo-cpa360.webp" alt="CPA360"></span>
-          <span class="sb-brand-txt"><b>CPA360&trade;</b><span>A GAD Foundation Programme</span></span>
+          <span class="sb-mark"><img src="./assets/site/mark-reverse.svg" alt="CPA360"></span>
+          <span class="sb-brand-txt"><b>CPA360</b><span>Communal property governance</span></span>
         </div>
         <nav class="sb-nav" id="nav" aria-label="Sections">${state.active ? navGroupsHtml() : ""}</nav>
         <div class="sb-foot">

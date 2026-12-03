@@ -1,0 +1,108 @@
+/* ==========================================================================
+   CPA360 Platform — "Ivory" theme layer. Loaded AFTER styles.css (and the dashboard / back-office CSS),
+   so the signed-in platform matches the public website (site.css): the same ivory paper, navy / green /
+   gold brand, Young Serif headings + Inter text, Kraal Plot mark. It only re-points design tokens and
+   restyles a few headings — no layout or behaviour changes. Delete the <link> to go back to the old look.
+   ========================================================================== */
+:root{
+  --paper:#F7F5EF; --surface:#FFFFFF; --surface-2:#F2EFE7; --surface-3:#ECE8DE;
+  --ink:#14233F; --ink-2:#3D4757; --ink-muted:#5A6372;
+  --border:#E4DFD3; --border-strong:#CFC8B6;
+  --brand:#1F3864; --brand-strong:#14233F; --brand-ink:#14233F; --brand-tint:#E8EDF6;
+  --brand-2:#4A7C3F; --brand-2-strong:#3B6532; --brand-2-tint:#E9EEE3;
+  --accent:#B8892B; --accent-strong:#8A5A0B; --accent-tint:#F5EBD5;
+  --sidebar-bg:#14233F; --sidebar-fg:#EEF1F7;
+  --series-1:#1F3864; --series-1-tint:#E8EDF6; --series-2:#B8892B; --series-2-tint:#F5EBD5;
+  --good:#3B6532; --warning:#8A5A0B; --critical:#8E2B23; --critical-tint:#F6E3E1;
+  --status-good:#3B6532;    --status-good-tint:#E9EEE3;
+  --status-warning:#8A5A0B; --status-warning-tint:#F5EBD5;
+  --status-critical:#8E2B23; --status-critical-tint:#F6E3E1;
+  --status-info:#1F3864;    --status-info-tint:#E8EDF6;
+  --status-neutral:#5A6372; --status-neutral-tint:#ECE8DE;
+  --grid-line:#ECE8DE;
+  --shadow:0 1px 2px rgba(20,35,63,.05), 0 24px 60px -30px rgba(20,35,63,.35);
+  --shadow-card:0 1px 0 rgba(20,35,63,.03);
+  --shadow-lift:0 2px 6px rgba(20,35,63,.06), 0 24px 60px -30px rgba(20,35,63,.40);
+  --font-serif:"Young Serif",Georgia,"Times New Roman",serif;
+  --font-display:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --font-mono:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+}
+/* dark theme: the website's ink panels (footer / CTA bands) */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#0F1B33; --surface:#14233F; --surface-2:#1B2C4C; --surface-3:#233659;
+    --ink:#F7F5EF; --ink-2:#C8D1E0; --ink-muted:#9AA6BC;
+    --border:rgba(200,209,224,.14); --border-strong:rgba(200,209,224,.26);
+    --brand:#9DB1D8; --brand-strong:#B9C9E6; --brand-ink:#DCE5F5; --brand-tint:#21345A;
+    --brand-2:#86C277; --brand-2-strong:#A0D293; --brand-2-tint:#1D3526;
+    --accent:#E3B95A; --accent-strong:#ECC977; --accent-tint:#3A2F14;
+    --sidebar-bg:#0B1528;
+    --series-1:#9DB1D8; --series-1-tint:#21345A; --series-2:#E3B95A; --series-2-tint:#3A2F14;
+    --good:#86C277; --warning:#E3B95A; --critical:#EF8A80; --critical-tint:#3D1B18;
+    --status-good:#86C277; --status-good-tint:#1D3526; --status-warning:#E3B95A; --status-warning-tint:#3A2F14;
+    --status-critical:#EF8A80; --status-critical-tint:#3D1B18; --status-info:#9DB1D8; --status-info-tint:#21345A;
+    --status-neutral:#9AA6BC; --status-neutral-tint:#233659; --grid-line:#233659;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0F1B33; --surface:#14233F; --surface-2:#1B2C4C; --surface-3:#233659;
+  --ink:#F7F5EF; --ink-2:#C8D1E0; --ink-muted:#9AA6BC;
+  --border:rgba(200,209,224,.14); --border-strong:rgba(200,209,224,.26);
+  --brand:#9DB1D8; --brand-strong:#B9C9E6; --brand-ink:#DCE5F5; --brand-tint:#21345A;
+  --brand-2:#86C277; --brand-2-strong:#A0D293; --brand-2-tint:#1D3526;
+  --accent:#E3B95A; --accent-strong:#ECC977; --accent-tint:#3A2F14;
+  --sidebar-bg:#0B1528;
+  --series-1:#9DB1D8; --series-1-tint:#21345A; --series-2:#E3B95A; --series-2-tint:#3A2F14;
+  --good:#86C277; --warning:#E3B95A; --critical:#EF8A80; --critical-tint:#3D1B18;
+  --status-good:#86C277; --status-good-tint:#1D3526; --status-warning:#E3B95A; --status-warning-tint:#3A2F14;
+  --status-critical:#EF8A80; --status-critical-tint:#3D1B18; --status-info:#9DB1D8; --status-info-tint:#21345A;
+  --status-neutral:#9AA6BC; --status-neutral-tint:#233659; --grid-line:#233659;
+}
+/* in dark mode a navy-tint primary button needs dark text */
+:root[data-theme="dark"] .btn.primary, :root[data-theme="dark"] .tb-avatar, :root[data-theme="dark"] .asst-user{ color:#14233F; }
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]) .btn.primary, :root:not([data-theme="light"]) .tb-avatar, :root:not([data-theme="light"]) .asst-user{ color:#14233F; } }
+
+body{ font-family:var(--font-body); }
+
+/* ---- headings and big numbers in Young Serif, like the website ---- */
+.tb-title h1, .dash-head h1, .cpa-dash .dash-head h1, .auth-card h1, .auth-hero h2, .modal h3, .cpa-dash .modal h3,
+.cpa-dash .stat-tile .value, .cpa-dash .ehc-num, .cpa-dash .ex-card .v, .cpa-dash .bs-n, .cpa-dash .dc-score .num,
+.sb-brand-txt b, .ah-brand b, .auth-brand b, .bo-auth-brand b, .bo-hero h2, .asst-head b{
+  font-family:var(--font-serif); font-weight:400; letter-spacing:0;
+}
+.tb-title h1{ font-size:19px; }
+.dash-head h1, .cpa-dash .dash-head h1{ font-size:26px; line-height:1.15; }
+.cpa-dash .stat-tile .value{ font-size:27px; color:var(--brand-ink); }
+.auth-card h1{ font-size:24px; margin-bottom:6px; }
+.eyebrow, .dash-head .eyebrow{ color:var(--brand-2-strong); letter-spacing:2px; font-weight:600; }
+
+/* ---- pill buttons and rounder inputs, as on the website ---- */
+.btn{ border-radius:999px; }
+.btn.lg{ border-radius:999px; }
+.field input,.field select,.field textarea{ border-radius:12px; }
+.tb-org select{ border-radius:999px; padding-left:12px; padding-right:10px; }
+
+/* ---- sidebar: ink, kit mark without the white tile, green active marker ---- */
+.sb-mark{ background:transparent; padding:0; width:38px; height:38px; }
+.sb-brand-txt b{ font-size:20px; letter-spacing:.2px; }
+.sb-brand-txt span{ color:#C8D1E0; letter-spacing:.9px; font-size:8px; white-space:nowrap; }
+.sb-group{ color:#9AA6BC; }
+.sb-link{ color:#C8D1E0; }
+.sb-link.active{ background:rgba(157,177,216,.16); box-shadow:inset 3px 0 0 #86C277; }
+
+/* ---- sign-in: ink panel with the rising fields instead of the photo ---- */
+.auth-hero{ background-color:#14233F; background-image:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 380'><rect x='0.0' y='340.0' width='53.3' height='40.0' rx='3' fill='%239DB1D8' opacity='0.12'/><rect x='63.3' y='273.7' width='53.3' height='106.3' rx='3' fill='%239DB1D8' opacity='0.16'/><rect x='126.7' y='209.9' width='53.3' height='170.1' rx='3' fill='%239DB1D8' opacity='0.2'/><rect x='190.0' y='151.1' width='53.3' height='228.9' rx='3' fill='%2386C277' opacity='0.24'/><rect x='253.3' y='99.6' width='53.3' height='280.4' rx='3' fill='%2386C277' opacity='0.29'/><rect x='316.7' y='57.3' width='53.3' height='322.7' rx='3' fill='%2386C277' opacity='0.33'/><rect x='380.0' y='25.9' width='53.3' height='354.1' rx='3' fill='%23E3B95A' opacity='0.37'/><rect x='443.3' y='6.5' width='53.3' height='373.5' rx='3' fill='%23E3B95A' opacity='0.41'/><rect x='506.7' y='0.0' width='53.3' height='380.0' rx='3' fill='%23E3B95A' opacity='0.45'/></svg>"); background-repeat:no-repeat; background-position:right bottom; background-size:min(78%,520px) auto; }
+.auth-hero::after{ display:none; }
+.auth-hero .ah-mark{ background:transparent; box-shadow:none; padding:0; width:46px; height:46px; }
+.auth-hero .ah-brand b, .auth-side .auth-brand b{ font-family:var(--font-serif); font-weight:400; font-size:24px; }
+.sidebar .sb-brand-txt b{ font-family:var(--font-serif); font-weight:400; }
+.auth-hero .ah-brand span{ color:#C8D1E0; }
+.auth-hero h2{ font-size:clamp(28px,3vw,40px); line-height:1.12; max-width:16ch; }
+.auth-hero .ah-sub{ color:#C8D1E0; }
+.auth-hero li{ color:#EEF1F7; }
+.auth-hero li::before{ background:#E3B95A; }
+.auth-hero .ah-tag{ font-family:var(--font-serif); font-weight:400; font-size:20px; color:#E3B95A; }
+.auth-mark{ background:transparent; border:0; padding:0; width:40px; height:40px; }
+.auth-card{ border-radius:20px; }
+.bo-auth-brand img{ border-radius:0; }

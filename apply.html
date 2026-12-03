@@ -8,18 +8,23 @@
 <meta property="og:title" content="Apply for a permit" />
 <meta property="og:description" content="Apply for a permit to use CPA land — timber, firewood, grazing, sand and more — and track your application." />
 <title>Apply for a permit — CPA360</title>
-<link rel="icon" href="./assets/logo-cpa360.webp" />
+<link rel="icon" href="./assets/site/icons/favicon.ico" sizes="48x48" />
+<link rel="icon" href="./assets/site/icons/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="./assets/site/icons/apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Young+Serif&display=swap" />
 <style>
-  :root{ --navy:#1c3a68; --green:#2f7d4f; --amber:#a86b00; --ink:#14203a; --muted:#5d6980; --line:#d9deea; --bg:#f3f5fa; --card:#fff; --bad:#b3261e; --wa:#25d366; }
-  @media (prefers-color-scheme:dark){ :root{ --ink:#e8ecf5; --muted:#a3adc2; --line:#34405a; --bg:#0f1626; --card:#18233b; --amber:#f0b54a; --bad:#ff8a80; --green:#5cc48a; } }
+  :root{ --navy:#1F3864; --green:#3B6532; --amber:#8A5A0B; --ink:#14233F; --muted:#5A6372; --line:#E4DFD3; --bg:#F7F5EF; --card:#fff; --bad:#8E2B23; --wa:#25d366; }
+  @media (prefers-color-scheme:dark){ :root{ --ink:#F7F5EF; --muted:#C8D1E0; --line:#2A3D61; --bg:#0F1B33; --card:#14233F; --amber:#f0b54a; --bad:#ff8a80; --green:#5cc48a; } }
   *{ box-sizing:border-box; }
-  body{ margin:0; background:var(--bg); color:var(--ink); font-family:"Public Sans","Segoe UI",system-ui,Arial,sans-serif; line-height:1.5; -webkit-text-size-adjust:100%; }
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; line-height:1.5; -webkit-text-size-adjust:100%; }
   .wrap{ max-width:600px; margin:0 auto; padding:18px 16px 40px; }
   header{ display:flex; align-items:center; gap:10px; padding:6px 2px 14px; }
   header img{ height:34px; width:auto; }
   header span{ font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .card{ background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px 18px; box-shadow:0 6px 24px rgba(20,32,58,.07); }
-  h1{ font-size:21px; line-height:1.25; margin:0 0 6px; color:var(--navy); }
+  h1{ font-family:"Young Serif",Georgia,serif; font-weight:400; font-size:25px; line-height:1.2; margin:0 0 8px; color:var(--navy); }
   h2{ font-size:15px; margin:22px 0 2px; color:var(--navy); border-top:1px solid var(--line); padding-top:14px; }
   @media (prefers-color-scheme:dark){ h1,h2{ color:#cfe0ff; } }
   p{ margin:8px 0; }
@@ -64,9 +69,9 @@
 </head>
 <body>
 <div class="wrap">
-  <header><img src="./assets/logo-cpa360.webp" alt="CPA360" /><span>Permit application</span></header>
+  <header><picture><source srcset="./assets/site/logo-reverse.svg" media="(prefers-color-scheme: dark)" /><img src="./assets/site/logo.svg" alt="CPA360" /></picture><span>Permit application</span></header>
   <main class="card" id="root"><p class="muted">Loading…</p></main>
-  <p class="foot">Only the last 4 digits of your ID number are kept.<br>CPA360™ — A GAD Foundation Programme</p>
+  <p class="foot">Only the last 4 digits of your ID number are kept.<br>CPA360 — a joint venture of GAD Foundation NPC and Afribot Solutions (Pty) Ltd</p>
 </div>
 <script src="./config.js"></script>
 <script src="./src/apply.js"></script>

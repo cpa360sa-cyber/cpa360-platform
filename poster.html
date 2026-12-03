@@ -6,19 +6,24 @@
 <meta name="robots" content="noindex, nofollow" />
 <meta name="referrer" content="no-referrer" />
 <title>Birthday poster — CPA360</title>
-<link rel="icon" href="./assets/logo-cpa360.webp" />
+<link rel="icon" href="./assets/site/icons/favicon.ico" sizes="48x48" />
+<link rel="icon" href="./assets/site/icons/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="./assets/site/icons/apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Young+Serif&display=swap" />
 <style>
-  :root{ --navy:#1c3a68; --green:#2f7d4f; --ink:#14203a; --muted:#5d6980; --line:#d9deea; --bg:#f3f5fa; --card:#fff; --bad:#b3261e; }
-  @media (prefers-color-scheme:dark){ :root{ --ink:#e8ecf5; --muted:#a3adc2; --line:#34405a; --bg:#0f1626; --card:#18233b; } }
+  :root{ --navy:#1F3864; --green:#3B6532; --ink:#14233F; --muted:#5A6372; --line:#E4DFD3; --bg:#F7F5EF; --card:#fff; --bad:#8E2B23; }
+  @media (prefers-color-scheme:dark){ :root{ --ink:#F7F5EF; --muted:#C8D1E0; --line:#2A3D61; --bg:#0F1B33; --card:#14233F; } }
   *{ box-sizing:border-box; }
-  body{ margin:0; background:var(--bg); color:var(--ink); font-family:"Public Sans","Segoe UI",system-ui,Arial,sans-serif; line-height:1.5; -webkit-text-size-adjust:100%; }
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; line-height:1.5; -webkit-text-size-adjust:100%; }
   .wrap{ max-width:480px; margin:0 auto; padding:16px 16px 40px; }
   header{ display:flex; align-items:center; gap:10px; padding:4px 2px 12px; }
   header img{ height:32px; width:auto; }
   header span{ font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .card{ background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 16px; box-shadow:0 6px 24px rgba(20,32,58,.07); }
-  h1{ font-size:20px; line-height:1.25; margin:0 0 6px; color:var(--navy); }
-  @media (prefers-color-scheme:dark){ h1{ color:#cfe0ff; } }
+  h1{ font-family:"Young Serif",Georgia,serif; font-weight:400; font-size:25px; line-height:1.2; margin:0 0 8px; color:var(--navy); }
+  @media (prefers-color-scheme:dark){ h1{ color:#F7F5EF; } }
   p{ margin:8px 0; } .muted{ color:var(--muted); font-size:14px; }
   .posters{ display:grid; gap:12px; margin:14px 0; }
   .posters img{ width:100%; height:auto; border-radius:12px; border:1px solid var(--line); display:block; background:#eee; }
@@ -34,9 +39,9 @@
 </head>
 <body>
 <div class="wrap">
-  <header><img src="./assets/logo-cpa360.webp" alt="CPA360" /><span>Birthday poster</span></header>
+  <header><picture><source srcset="./assets/site/logo-reverse.svg" media="(prefers-color-scheme: dark)" /><img src="./assets/site/logo.svg" alt="CPA360" /></picture><span>Birthday poster</span></header>
   <main class="card" id="root"><p class="muted">Loading the poster…</p></main>
-  <p class="foot">This link works for 12 hours.<br>CPA360™ — A GAD Foundation Programme</p>
+  <p class="foot">This link works for 12 hours.<br>CPA360 — a joint venture of GAD Foundation NPC and Afribot Solutions (Pty) Ltd</p>
 </div>
 <script src="./config.js"></script>
 <script src="./src/poster-share.js"></script>

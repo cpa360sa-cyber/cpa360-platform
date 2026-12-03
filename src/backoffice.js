@@ -178,7 +178,7 @@ async function loadPlatform() {
 
 function authShell(inner) {
   return `<div class="auth-wrap"><div class="auth-card">
-    <div class="bo-auth-brand"><img src="./assets/logo-cpa360.webp" alt="" width="34" height="34"><div><b>CPA360™ Back Office</b><span>Team workspace · Operations</span></div></div>
+    <div class="bo-auth-brand"><img src="./assets/site/mark.svg" alt="" width="36" height="36"><div><b>CPA360™ Back Office</b><span>Team workspace · Operations</span></div></div>
     ${inner}</div></div>`;
 }
 
@@ -246,7 +246,7 @@ function render() {
   <div class="app bo" data-nav-open="${S.ui.navOpen}">
     <div class="nav-scrim" id="scrim"></div>
     <aside class="sidebar">
-      <div class="sb-brand"><div class="sb-mark"><img src="./assets/logo-cpa360.webp" alt=""></div>
+      <div class="sb-brand"><div class="sb-mark"><img src="./assets/site/mark-reverse.svg" alt=""></div>
         <div class="sb-brand-txt"><b>CPA360™</b><span>Back Office</span></div></div>
       <nav class="sb-nav" aria-label="Back office">
         ${NAV.map((g) => `<div class="sb-group">${g.group}</div>` + g.items.map(([id, label, ic]) =>
