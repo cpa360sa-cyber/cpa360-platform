@@ -6,7 +6,7 @@ import math, sys, os, html, json
 OUT = sys.argv[1]
 # The public address of the website, ending in "/". Share previews (WhatsApp, Facebook) need it to show the
 # share image; leave "" until the final domain is known (the image path is then relative).
-SITE_URL = ""
+SITE_URL = "https://cpa360sa-cyber.github.io/cpa360-platform/"
 E = html.escape
 
 NAVY, GREEN, GOLD = "#1F3864", "#4A7C3F", "#B8892B"
@@ -150,7 +150,7 @@ FOOTER = f'''<footer class="site-footer"><div class="wrap">
 
 ORG_LD = {"@context": "https://schema.org", "@type": "Organization", "name": "CPA360", "slogan": "Governance you can prove.",
           "description": "Governance programme and digital platform for South African Communal Property Associations. A joint venture of GAD Foundation NPC and Afribot Solutions (Pty) Ltd.",
-          "telephone": "+27795524163", "email": MAIL, "logo": "assets/logo-cpa360.webp"}
+          "telephone": "+27795524163", "email": MAIL, "logo": SITE_URL + "assets/site/mark.svg", "url": SITE_URL}
 
 def page(fname, active, title, desc, body, extra_ld=None):
     lds = [ORG_LD] + ([extra_ld] if extra_ld else [])
@@ -165,6 +165,8 @@ def page(fname, active, title, desc, body, extra_ld=None):
 <meta property="og:title" content="{E(title)}">
 <meta property="og:description" content="{E(desc)}">
 <meta property="og:type" content="website">
+<link rel="canonical" href="{SITE_URL}{"" if fname == "index.html" else fname}">
+<meta property="og:url" content="{SITE_URL}{"" if fname == "index.html" else fname}">
 <meta name="theme-color" content="#14233F">
 <link rel="icon" href="assets/site/icons/favicon.ico" sizes="48x48">
 <link rel="icon" href="assets/site/icons/favicon.svg" type="image/svg+xml">
@@ -584,4 +586,12 @@ def terms():
 
 for f in (home, approach, platform, funders, about, resources, contact, privacy, terms):
     f()
+# sitemap of the public pages (the platform's own pages carry noindex and are left out).
+# No robots.txt: crawlers only read it at the domain root, not inside /cpa360-platform/.
+import datetime
+today = datetime.date.today().isoformat()
+urls = ["", "approach.html", "platform.html", "funders.html", "about.html", "resources.html", "contact.html", "privacy.html", "terms.html"]
+with open(os.path.join(OUT, "sitemap.xml"), "w") as f:
+    f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "".join(f"  <url><loc>{SITE_URL}{u}</loc><lastmod>{today}</lastmod></url>\n" for u in urls) + "</urlset>\n")
 print("built")
