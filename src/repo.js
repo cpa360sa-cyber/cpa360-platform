@@ -710,11 +710,12 @@ export async function markCommInbound(id, status) {
 /* ------------------------------------------------- member portal (portal.html) --- */
 export async function loadMemberPortal(orgId) {
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
-  const [n, st, sess, logins] = await Promise.all([
+  const [n, st, sess, logins, push] = await Promise.all([
     supabase.from("member_notices").select("id, title, body, category, pinned, published, event_date, expires_on, created_at").eq("org_id", orgId).order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200),
     supabase.from("member_portal_settings").select("enabled, whatsapp_bot, office_phone, office_hours, office_address, welcome").eq("org_id", orgId).maybeSingle(),
     supabase.from("member_portal_sessions").select("beneficiary_id, via, kind, created_at").eq("org_id", orgId).gte("created_at", since).limit(5000),
     supabase.from("status_lookups").select("found, source").eq("org_id", orgId).gte("at", since).limit(5000),
+    supabase.from("member_push_subs").select("beneficiary_id").eq("org_id", orgId).limit(20000),
   ]);
   if (n.error) throw n.error;
   const s = (sess.data || []).filter((x) => x.kind === "session");
@@ -726,6 +727,7 @@ export async function loadMemberPortal(orgId) {
       members: new Set(s.map((x) => x.beneficiary_id)).size, signIns: s.length, viaWhatsApp: s.filter((x) => x.via === "whatsapp").length,
       waLinks: (sess.data || []).filter((x) => x.kind === "login_key").length,
       failed: l.filter((x) => x.source === "portal" && !x.found).length, statusChecks: l.filter((x) => x.source !== "portal").length,
+      pushPhones: (push.data || []).length, pushMembers: new Set((push.data || []).map((x) => x.beneficiary_id)).size,
     },
   };
 }

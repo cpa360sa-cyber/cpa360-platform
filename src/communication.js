@@ -507,7 +507,7 @@ function renderPortal(ctx) {
   <div class="cm-grid">
     <div class="card">
       <div class="card-head"><div><h3>Member portal ${st.enabled === false ? h.pill("Switched off", "warning") : h.pill("Live", "good")}</h3>
-        <span class="hint">Beneficiaries sign in on their phone with their ID number (or member number + surname) to see their status, digital member card, news, meetings and permits, and to send requests — which arrive in the Inbox.</span></div></div>
+        <span class="hint">Beneficiaries sign in on their phone with their ID number (or member number + surname) to see their status, digital member card, news, meetings and permits, and to send requests — which arrive in the Inbox. Members can install it as an app on their phone and turn on notifications.</span></div></div>
       <div class="field"><label for="mp-url">Portal link</label><input id="mp-url" type="text" readonly value="${esc(url)}"></div>
       <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">
         ${qr ? `<div style="width:132px;">${qr.replace("<svg ", '<svg width="132" height="132" style="border:1px solid var(--border);border-radius:6px;" ')}</div>` : ""}
@@ -518,10 +518,11 @@ function renderPortal(ctx) {
           <button type="button" class="btn" id="mp-open">Open the portal</button>
         </div>
       </div>
-      <div class="grid grid-3" style="margin-top:12px;gap:8px;">
+      <div class="grid grid-2" style="margin-top:12px;gap:8px;">
         ${h.statTile("Members signed in", P.stats.members, "Last 30 days", P.stats.members ? "good" : "")}
         ${h.statTile("Sign-ins", P.stats.signIns, P.stats.viaWhatsApp ? `${P.stats.viaWhatsApp} via WhatsApp link` : "", "")}
         ${h.statTile("Couldn't sign in", P.stats.failed, P.stats.failed ? "May need help at the office" : "", P.stats.failed ? "warning" : "")}
+        ${h.statTile("Notifications on", P.stats.pushMembers || 0, P.stats.pushPhones ? `${P.stats.pushPhones} phone${P.stats.pushPhones === 1 ? "" : "s"}` : "Members turn it on in the app", "")}
       </div>
     </div>
     <div class="card">
@@ -569,7 +570,7 @@ function renderPortal(ctx) {
       .wa{font-size:15pt;margin:4mm 0;} .u{font-family:monospace;font-size:10pt;word-break:break-all;color:#5A6372;} @page{size:A4;margin:0;}</style></head><body>
       <h1>Your member portal</h1><h2>${esc(ctx.cpa().name || "")} — status, news, meetings &amp; requests</h2>
       <div class="qr">${qr}</div>
-      <ol><li>Point your phone camera at the code.</li><li>Sign in with your ID number.</li><li>See your status, the news and the next meeting.</li></ol>
+      <ol><li>Point your phone camera at the code.</li><li>Sign in with your ID number.</li><li>Tap <b>Install the app</b> and turn on notifications.</li></ol>
       ${waNum ? `<p class="wa">On WhatsApp? Save <b>+${esc(waNum)}</b> and send <b>HI</b>.</p>` : ""}
       <p class="u">${esc(url)}</p></body></html>`);
     w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 300);
@@ -605,7 +606,7 @@ function noticeModal(ctx, n0) {
     </div>
     <label class="cm-check"><input type="checkbox" id="nt-pin"${n.pinned ? " checked" : ""}> Pin to the top</label>
     <label class="cm-check"><input type="checkbox" id="nt-pub"${n.published === false ? "" : " checked"}> Visible to members (untick to keep as a draft)</label>
-    <p class="hint" style="margin:8px 0 0;">Members see this the next time they open the portal or send NEWS on WhatsApp. To also message everyone now, use Compose.</p>
+    <p class="hint" style="margin:8px 0 0;">When you publish, members who turned on notifications get it on their phone straight away (once per notice). Everyone else sees it next time they open the portal or send NEWS on WhatsApp. To message everyone on WhatsApp now, use Compose.</p>
     <div class="hint" id="nt-msg" style="margin-top:6px;"></div>`,
     `<button class="btn" data-act="close" type="button">Cancel</button><button class="btn primary" type="button" id="nt-save">${n.id ? "Save" : "Publish"}</button>`, 600);
   const $ = (q) => scrim.querySelector(q);

@@ -8,7 +8,10 @@
      Services  send documents, apply for / track permits, ask the office something, their requests
      Help      office details, the WhatsApp menu, sign out
    All data comes from the member-portal Edge Function; the session token (30 days, renewed on use) is kept
-   on this phone only if the member ticks "keep me signed in". */
+   on this phone only if the member ticks "keep me signed in".
+   It is also an installable app (portal.webmanifest + portal-sw.js): opened from the home screen with no
+   link, it reopens the member's CPA (or asks them to choose one), shows their last-seen details when there
+   is no signal, and can show notifications (new notices, status changes, handled requests). */
 (function () {
   "use strict";
   var env = window.__CPA360_ENV || {};
@@ -16,12 +19,19 @@
   var root = document.getElementById("root"), tabsEl = document.getElementById("tabs"), hdr = document.getElementById("hdr-act");
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); };
   var hp = function (k) { var m = new RegExp("[#&]" + k + "=([^&]+)").exec(location.hash); return m ? decodeURIComponent(m[1]) : ""; };
+  var LAST = "cpa360.portal.lastOrg";
   var org = hp("o"), loginKey = hp("k");
   var base = location.href.replace(/[#?].*$/, "");
   var siteBase = base.replace(/[^\/]*$/, "");
-  var portalLink = base + "#o=" + org;
-  var KEY = "cpa360.portal." + org, SEEN = "cpa360.portal.seen." + org;
-  var info = { cpa_name: "your CPA" }, D = null, tab = "home", memToken = "";
+  var portalLink, KEY, SEEN, CACHE;
+  var info = { cpa_name: "your CPA" }, D = null, tab = "home", memToken = "", offline = false;
+  function setOrg(o) { org = o; portalLink = base + "#o=" + org; KEY = "cpa360.portal." + org; SEEN = "cpa360.portal.seen." + org; CACHE = "cpa360.portal.cache." + org; }
+  var standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var installEvt = null;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvt = e; if (D) show(tab); });
+  window.addEventListener("appinstalled", function () { installEvt = null; standalone = true; if (D) show(tab); });
+  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("./portal-sw.js", { scope: "./portal" }).catch(function () {}); } catch (e) {} }
 
   /* ---- storage (may be blocked: private mode, cleared data) ---- */
   function store(kind) { try { return kind === "local" ? window.localStorage : window.sessionStorage; } catch (e) { return null; } }
@@ -36,7 +46,10 @@
     try { if (a) a.setItem(KEY, t); } catch (e) {}
     try { if (b) b.removeItem(KEY); } catch (e) {}
   }
-  function clearToken() { memToken = ""; ["local", "session"].forEach(function (k) { var s = store(k); try { if (s) s.removeItem(KEY); } catch (e) {} }); }
+  function clearToken() { memToken = ""; ["local", "session"].forEach(function (k) { var s = store(k); try { if (s) { s.removeItem(KEY); s.removeItem(CACHE); } } catch (e) {} }); }
+  function keptHere() { try { var s = store("local"); return !!(s && s.getItem(KEY)); } catch (e) { return false; } }
+  function cacheSave(d) { if (!keptHere()) return; try { store("local").setItem(CACHE, JSON.stringify({ at: new Date().toISOString(), d: d })); } catch (e) {} }
+  function cacheLoad() { try { var s = store("local"); var v = s && s.getItem(CACHE); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function seenGet() { try { var s = store("local"); return (s && s.getItem(SEEN)) || ""; } catch (e) { return ""; } }
   function seenSet(v) { try { var s = store("local"); if (s) s.setItem(SEEN, v); } catch (e) {} }
 
@@ -52,12 +65,36 @@
   };
   var waLink = function (num, text) { return "https://wa.me/" + (num || "") + "?text=" + encodeURIComponent(text); };
 
-  if (!/^[0-9a-f-]{36}$/i.test(org)) { note("This link isn't complete", "Please open the full link you were sent, or ask the CPA office for it."); return; }
   if (!env.SUPABASE_URL && !env.FUNCTIONS_URL) { note("Not available", "This page isn't set up correctly. Please contact the CPA office."); return; }
+  if (!/^[0-9a-f-]{36}$/i.test(org)) { try { org = (store("local") && store("local").getItem(LAST)) || ""; } catch (e) { org = ""; } }
+  if (/^[0-9a-f-]{36}$/i.test(org)) { setOrg(org); start(); } else picker();
+
+  /* ---- no CPA yet (the app opened from the home screen for the first time): choose one ---- */
+  function picker(msgText) {
+    tabsEl.hidden = true; hdr.innerHTML = "";
+    root.innerHTML = '<div class="card"><h1>Welcome</h1><p class="muted">Choose your CPA to open your member portal.</p><div class="picker" id="pk"><p class="muted">Loading…</p></div>' +
+      '<p class="muted small" style="margin-top:14px;">Not listed? Open the member portal link your CPA office sent you on WhatsApp — the app remembers it.</p>' +
+      '<div class="msg err" role="status">' + esc(msgText || "") + "</div></div>";
+    fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cpas" }) })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        var list = (j && j.cpas) || [], pk = document.getElementById("pk");
+        if (!list.length) { pk.innerHTML = '<p class="muted">No CPAs have opened their member portal yet.</p>'; return; }
+        pk.innerHTML = list.map(function (c) { return '<button type="button" data-org="' + esc(c.id) + '">' + esc(c.name) + "</button>"; }).join("");
+        Array.prototype.forEach.call(pk.querySelectorAll("[data-org]"), function (b) {
+          b.onclick = function () { setOrg(b.dataset.org); try { history.replaceState(null, "", portalLink); } catch (e) {} start(); };
+        });
+      }).catch(function () { document.getElementById("pk").innerHTML = '<p class="muted">No connection — please check your internet and try again.</p>'; });
+  }
 
   /* ---- start: info, then a WhatsApp sign-in key, a saved session, or the sign-in form ---- */
+  function start() {
   call({ action: "info" }).then(function (res) {
-    if (!res.ok) { note("This link isn't valid", (res.j && res.j.error) || "Please ask the CPA office for the right link."); return; }
+    if (!res.ok) {
+      try { if (store("local") && store("local").getItem(LAST) === org) store("local").removeItem(LAST); } catch (e) {}
+      if (!hp("o")) { picker((res.j && res.j.error) || ""); return; }
+      note("This link isn't valid", (res.j && res.j.error) || "Please ask the CPA office for the right link."); return;
+    }
+    try { var ls = store("local"); if (ls) ls.setItem(LAST, org); } catch (e) {}
     info = res.j;
     if (info.enabled === false) { note("Member portal", "The member portal is switched off for now. Please contact the " + info.cpa_name + " office."); return; }
     if (loginKey) {
@@ -70,7 +107,18 @@
       return;
     }
     if (getToken()) load(); else signIn();
-  }).catch(function () { note("No connection", "Please check your internet connection and open the link again."); });
+  }).catch(function () {
+    var c = getToken() && cacheLoad();
+    if (c) { showCached(c); return; }
+    note("No connection", "Please check your internet connection and open the link again.");
+  });
+  }
+  function showCached(c) {
+    D = c.d; offline = true; info.cpa_name = D.cpa_name || info.cpa_name; tabsEl.hidden = false;
+    hdr.innerHTML = '<button type="button" class="linkbtn" id="hdr-refresh">Retry</button>';
+    document.getElementById("hdr-refresh").onclick = function () { load(true); };
+    show(tab);
+  }
 
   /* ---------------------------------------------------------------- sign in --- */
   function signIn(msgText) {
@@ -129,12 +177,16 @@
     call({ action: "me", token: getToken() }).then(function (res) {
       if (res.status === 401 || (res.j && res.j.signed_out)) { clearToken(); D = null; signIn((res.j && res.j.error) || ""); return; }
       if (!res.ok) { if (!D) note("Couldn't load", (res.j && res.j.error) || "Please try again in a minute."); return; }
-      D = res.j; info.cpa_name = D.cpa_name || info.cpa_name;
+      D = res.j; offline = false; info.cpa_name = D.cpa_name || info.cpa_name; cacheSave(D);
       tabsEl.hidden = false;
       hdr.innerHTML = '<button type="button" class="linkbtn" id="hdr-refresh">Refresh</button>';
       document.getElementById("hdr-refresh").onclick = function () { load(true); };
       show(keepTab ? tab : (/^#?.*[#&]t=(news|meetings|services|help)/.exec(location.hash) || [])[1] || "home");
-    }).catch(function () { if (!D) note("No connection", "Please check your internet connection and try again."); });
+    }).catch(function () {
+      if (D) { offline = true; show(tab); return; }
+      var c = cacheLoad(); if (c) { showCached(c); return; }
+      note("No connection", "Please check your internet connection and try again.");
+    });
   }
   tabsEl.addEventListener("click", function (e) { var b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); });
 
@@ -146,6 +198,10 @@
     var nw = newestNotice();
     document.getElementById("news-dot").innerHTML = nw && nw > seenGet() ? '<span class="dot" aria-label="new"></span>' : "";
     ({ home: home, news: news, meetings: meetingsView, services: services, help: help }[t] || home)();
+    if (offline) {
+      var c = cacheLoad(), at = c && c.at ? new Date(c.at).toLocaleString("en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      root.insertAdjacentHTML("afterbegin", '<div class="banner" role="status">You\'re offline — showing your details' + (at ? " from " + esc(at) : "") + ". Tap Retry when you have signal.</div>");
+    }
     window.scrollTo(0, 0);
   }
 
@@ -197,9 +253,10 @@
         '<div class="row"><button type="button" class="grow" id="more-news">All news (' + D.notices.length + ")</button></div></div>" : "") +
       (D.office && D.office.whatsapp ? '<div class="card"><h2>Get updates on WhatsApp</h2><p class="muted">Save our number and send <b>HI</b> any time for your status, news, meetings and this portal.</p>' +
         '<div class="row"><a class="btn wa grow" target="_blank" rel="noopener" href="' + esc(waLink(D.office.whatsapp, "HI")) + '">Open WhatsApp</a></div></div>' : "") +
+      appCards() +
       '<div class="row" style="margin-top:0;"><a class="btn wa grow" target="_blank" rel="noopener" href="' + esc(waLink("", "Members of " + D.cpa_name + ": check your status, news and meetings on the member portal — " + portalLink)) + '">Share the portal on WhatsApp</a></div>';
     var mn = document.getElementById("more-news"); if (mn) mn.onclick = function () { show("news"); };
-    wireReq();
+    wireReq(); wireApp();
   }
 
   function noticeRow(n) {
@@ -291,12 +348,85 @@
       '<div class="item"><h3>My details are wrong</h3><p class="muted">Use Services → Ask the office → "Correct my details". The office will check and update the register.</p></div>' +
       '<div class="item"><h3>Is my information safe?</h3><p class="muted">You only see your own record. Your ID number is used to find you and is not stored by this page. Sign out on a shared phone.</p></div>' +
       '<div class="item"><h3>Add this portal to my home screen</h3><p class="muted">In your browser menu choose "Add to Home screen". It opens like an app.</p></div></div>' +
+      appCards(true) +
       '<div class="row"><a class="btn grow" target="_blank" rel="noopener" href="' + esc(waLink("", "Members of " + D.cpa_name + ": your member portal — " + portalLink)) + '">Share portal link</a>' +
       '<button type="button" class="grow" id="logout">Sign out</button></div>';
+    wireApp();
     document.getElementById("logout").onclick = function () {
       var t = getToken(); clearToken(); D = null;
-      if (t) call({ action: "logout", token: t }).catch(function () {});
+      pushSub().then(function (sub) {
+        var ep = sub ? sub.endpoint : "";
+        if (sub) sub.unsubscribe().catch(function () {});
+        if (t) call({ action: "logout", token: t, endpoint: ep }).catch(function () {});
+      });
       signIn();
     };
+  }
+
+  /* ------------------------------------------------------- app: install + notifications --- */
+  var pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  function pushSub() {
+    if (!pushSupported) return Promise.resolve(null);
+    return navigator.serviceWorker.getRegistration("./portal").then(function (r) { return r ? r.pushManager.getSubscription() : null; }).catch(function () { return null; });
+  }
+  function keyBytes(b64) { var t = b64.replace(/-/g, "+").replace(/_/g, "/"); t += "===".slice((t.length + 3) % 4); return Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }); }
+  function appCards(always) {
+    var out = "";
+    if (!standalone && (installEvt || isIOS || always)) {
+      out += '<div class="card"><div class="appcard"><img src="./assets/site/icons/android-chrome-192x192.png" alt=""><div><h2 style="margin:0;">Get the app</h2>' +
+        '<p class="muted" style="margin:2px 0 0;">Open your portal from your home screen, even with weak signal.</p></div></div>' +
+        (installEvt ? '<div class="row"><button type="button" class="primary grow" id="app-install">Install the app</button></div>'
+          : isIOS ? '<p class="muted small" style="margin-top:10px;">On iPhone: tap the <b>Share</b> button in Safari, then <b>Add to Home Screen</b>.</p>'
+          : '<p class="muted small" style="margin-top:10px;">Open your browser menu (&#8942;) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>') + "</div>";
+    }
+    if (pushSupported) {
+      out += '<div class="card"><div class="switch"><div><h2 style="margin:0;">Notifications</h2><p class="muted" id="nt-state" style="margin:2px 0 0;">Checking…</p></div>' +
+        '<button type="button" id="nt-btn" hidden>Turn on</button></div></div>';
+    } else if (isIOS && !standalone) {
+      out += '<div class="card"><h2>Notifications</h2><p class="muted">On iPhone, add this portal to your Home Screen first (see above), open it from there, then turn notifications on.</p></div>';
+    }
+    return out;
+  }
+  function wireApp() {
+    var ib = document.getElementById("app-install");
+    if (ib) ib.onclick = function () { if (!installEvt) return; installEvt.prompt(); installEvt.userChoice.then(function () { installEvt = null; show(tab); }); };
+    var st = document.getElementById("nt-state"), btn = document.getElementById("nt-btn");
+    if (!st || !btn) return;
+    function paint(on) {
+      if (Notification.permission === "denied") { st.textContent = "Blocked in your phone's settings for this site."; btn.hidden = true; return; }
+      st.textContent = on ? "On — you'll be told about new notices and changes to your status." : "Get told about new notices, meetings and changes to your status.";
+      btn.hidden = false; btn.textContent = on ? "Turn off" : "Turn on"; btn.className = on ? "" : "primary";
+      btn.onclick = on ? off : turnOn;
+    }
+    function fail(t) { st.textContent = t; btn.disabled = false; }
+    function turnOn() {
+      if (offline) return fail("You're offline — try again when you have signal.");
+      btn.disabled = true; st.textContent = "Turning on…";
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== "granted") { btn.disabled = false; paint(false); return; }
+        return Promise.all([navigator.serviceWorker.register("./portal-sw.js", { scope: "./portal" }).then(function () { return navigator.serviceWorker.getRegistration("./portal"); }),
+          call({ action: "push_key" })]).then(function (r) {
+          var reg = r[0], key = r[1].j && r[1].j.key;
+          if (!reg || !key) throw new Error("not ready");
+          return (reg.active ? Promise.resolve(reg) : navigator.serviceWorker.ready).then(function () {
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+          });
+        }).then(function (sub) {
+          return call({ action: "push_subscribe", token: getToken(), sub: sub.toJSON() }).then(function (res) {
+            btn.disabled = false;
+            if (!res.ok) { sub.unsubscribe().catch(function () {}); return fail((res.j && res.j.error) || "Couldn't turn on notifications."); }
+            paint(true);
+          });
+        });
+      }).catch(function () { fail("Couldn't turn on notifications on this phone. Please try again."); });
+    }
+    function off() {
+      btn.disabled = true;
+      pushSub().then(function (sub) {
+        var ep = sub ? sub.endpoint : "";
+        return (sub ? sub.unsubscribe() : Promise.resolve()).then(function () { return ep ? call({ action: "push_unsubscribe", token: getToken(), endpoint: ep }) : null; });
+      }).catch(function () {}).then(function () { btn.disabled = false; paint(false); });
+    }
+    pushSub().then(function (sub) { paint(!!sub && Notification.permission === "granted"); });
   }
 })();
