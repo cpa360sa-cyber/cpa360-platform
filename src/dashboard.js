@@ -2998,6 +2998,7 @@ function sendDocsWhatsApp(r, opts) {
    number + surname) and sees whether they are Verified, their household's progress and what to do next.
    Staff share it to community WhatsApp groups (message or QR poster), or send a member their own copy
    with the member number filled in. Nothing about a member is in the link itself. */
+const portalPageUrl = () => new URL("portal.html", location.href.replace(/[#?].*$/, "")).href + "#o=" + orgId;
 const statusPageUrl = (ref) => new URL("status.html", location.href.replace(/[#?].*$/, "")).href + "#o=" + orgId + (ref ? "&r=" + encodeURIComponent(ref) : "");
 function openStatusChecker() {
   const url = statusPageUrl(), cpa = DATA.cpa.name || "our CPA";
@@ -3044,7 +3045,7 @@ function openStatusChecker() {
 function sendStatusLink(r) {
   const n = waNumber(r[6]);
   const first = (String(r[1] || "").trim().split(/\s+/)[0] || "").toLowerCase().replace(/(^|[-'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
-  const text = `Hello${first ? " " + first : ""}, you can check your verification status on the ${DATA.cpa.name || "CPA"} beneficiary register here: ${statusPageUrl(r[0])}\n\nYour member number is ${r[0] || "(not yet assigned)"} — type your surname (or your ID number) to see your status. Please keep this number.`;
+  const text = `Hello${first ? " " + first : ""}, you can check your verification status on the ${DATA.cpa.name || "CPA"} beneficiary register here: ${statusPageUrl(r[0])}\n\nYour member number is ${r[0] || "(not yet assigned)"} — type your surname (or your ID number) to see your status. Please keep this number.\n\nYour member portal (news, meetings, requests to the office): ${portalPageUrl()}`;
   if (!n) toast("No WhatsApp number on file — choose the contact in WhatsApp.", true);
   window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
 }
@@ -3862,6 +3863,7 @@ function renderBeneRegister(host) {
       `<button class="btn" data-bene-export type="button" title="Official Beneficiary Master Register — PDF, Word or CSV">Export register</button>`,
       `<button class="btn" data-bene-verif-report type="button" title="Verification progress report — dashboard, progress over time and by household (PDF, Word or CSV)">Verification report</button>`,
       `<button class="btn" data-bene-status-link type="button" title="A link beneficiaries open on their phone to check if they are verified — share it on WhatsApp">Status check link</button>`,
+      `<button class="btn" data-bene-portal type="button" title="The beneficiaries' member portal — status, news, meetings and requests, also on WhatsApp">Member portal</button>`,
       `<button class="btn" data-bene-print-sel type="button"${selRows.length ? "" : " disabled"}>Print cards${selRows.length ? ` (${selRows.length})` : ""}</button>`,
       `<button class="btn" data-bene-print-all type="button">Print all active</button>`,
     ],
@@ -3883,6 +3885,8 @@ function renderBeneRegister(host) {
       if (ex) ex.onclick = () => brmDialog(new Set(selRows.map((r) => String(r._id))));
       const sl = h.querySelector("[data-bene-status-link]");
       if (sl) sl.onclick = () => openStatusChecker();
+      const mp = h.querySelector("[data-bene-portal]");
+      if (mp) mp.onclick = () => { location.hash = "#/v/communication/portal"; };
       const vr = h.querySelector("[data-bene-verif-report]");
       if (vr) vr.onclick = verifReportDialog;
       const ps = h.querySelector("[data-bene-print-sel]");
@@ -6499,7 +6503,7 @@ const commCtx = () => ({
   cpa: () => DATA.cpa, register: () => DATA.beneficiaryCentre.register, roles: () => HOUSEHOLD_ROLES.filter(Boolean),
   notices: () => DATA.deathNotices || [], resolveNotice: resolveDeathNotice,
   strip: $("comm-subtabs"), body: $("comm-body"), rerender: () => renderCurrent(),
-  h: { esc, toast, pill, statTile, stateHtml, govModal, confirmModal, subtabStrip, wireSubtabs, SUBTAB, waNumber, prettyCell, printHtmlDoc, sigImg, chairName },
+  h: { esc, toast, pill, statTile, stateHtml, govModal, confirmModal, subtabStrip, wireSubtabs, SUBTAB, waNumber, prettyCell, printHtmlDoc, sigImg, chairName, qrSvg },
 });
 function renderCommunicationView() { renderCommunication(commCtx()); }
 function renderTenders() {

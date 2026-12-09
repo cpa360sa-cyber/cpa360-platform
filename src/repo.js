@@ -707,6 +707,43 @@ export async function markCommInbound(id, status) {
   const { error } = await supabase.from("comm_inbound").update({ status }).eq("id", id);
   if (error) throw error;
 }
+/* ------------------------------------------------- member portal (portal.html) --- */
+export async function loadMemberPortal(orgId) {
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [n, st, sess, logins] = await Promise.all([
+    supabase.from("member_notices").select("id, title, body, category, pinned, published, event_date, expires_on, created_at").eq("org_id", orgId).order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(200),
+    supabase.from("member_portal_settings").select("enabled, whatsapp_bot, office_phone, office_hours, office_address, welcome").eq("org_id", orgId).maybeSingle(),
+    supabase.from("member_portal_sessions").select("beneficiary_id, via, kind, created_at").eq("org_id", orgId).gte("created_at", since).limit(5000),
+    supabase.from("status_lookups").select("found, source").eq("org_id", orgId).gte("at", since).limit(5000),
+  ]);
+  if (n.error) throw n.error;
+  const s = (sess.data || []).filter((x) => x.kind === "session");
+  const l = logins.data || [];
+  return {
+    notices: n.data || [],
+    settings: st.data || { enabled: true, whatsapp_bot: true, office_phone: "", office_hours: "", office_address: "", welcome: "" },
+    stats: {
+      members: new Set(s.map((x) => x.beneficiary_id)).size, signIns: s.length, viaWhatsApp: s.filter((x) => x.via === "whatsapp").length,
+      waLinks: (sess.data || []).filter((x) => x.kind === "login_key").length,
+      failed: l.filter((x) => x.source === "portal" && !x.found).length, statusChecks: l.filter((x) => x.source !== "portal").length,
+    },
+  };
+}
+export async function saveMemberNotice(orgId, n) {
+  const row = { title: n.title, body: n.body || "", category: n.category || "General", pinned: !!n.pinned, published: n.published !== false, event_date: n.event_date || null, expires_on: n.expires_on || null };
+  const q = n.id ? supabase.from("member_notices").update(row).eq("id", n.id) : supabase.from("member_notices").insert({ ...row, org_id: orgId });
+  const { data, error } = await q.select("id, title, body, category, pinned, published, event_date, expires_on, created_at").single();
+  if (error) throw error;
+  return data;
+}
+export async function deleteMemberNotice(id) {
+  const { error } = await supabase.from("member_notices").delete().eq("id", id);
+  if (error) throw error;
+}
+export async function saveMemberPortalSettings(orgId, patch) {
+  const { error } = await supabase.from("member_portal_settings").upsert({ org_id: orgId, ...patch }, { onConflict: "org_id" });
+  if (error) throw error;
+}
 /* ------------------------------------------------- customisable dashboard layouts --- */
 /* → { own: layout|null, def: layout|null } — the person's own layout and the CPA's default (RLS returns only those two). */
 export async function getDashLayouts(orgId, view = "exec") {

@@ -18,6 +18,8 @@ const api = {
   loadComm: repo.loadComm, createCommMessage: repo.createCommMessage, updateCommMessage: repo.updateCommMessage,
   listCommLog: repo.listCommLog, logCommOpened: repo.logCommOpened, deleteCommLogRows: repo.deleteCommLogRows,
   markCommInbound: repo.markCommInbound, whatsappSend: repo.whatsappSend, whatsappConnect: repo.whatsappConnect,
+  loadMemberPortal: repo.loadMemberPortal, saveMemberNotice: repo.saveMemberNotice, deleteMemberNotice: repo.deleteMemberNotice,
+  saveMemberPortalSettings: repo.saveMemberPortalSettings,
 };
 let S = null;      // per-CPA hub state: loaded history/inbox/connection + the compose draft
 export const _test = { setApi: (o) => Object.assign(api, o), state: () => S, reset: () => { S = null; } };
@@ -56,7 +58,7 @@ const ROADMAP = [
   { name: "Community radio slot", state: "Idea", best: "Reaching everyone in the community, including non-members", cost: "Station rates (often sponsored for CPAs)", effort: "Use Print notice → read-out script" },
   { name: "Telegram bot / channel", state: "Idea", best: "Tech-comfortable members, committee groups; free and unlimited", cost: "Free", effort: "Bot token; members must opt in" },
   { name: "Facebook Page / Messenger", state: "Idea", best: "Public updates, youth, diaspora members", cost: "Free", effort: "Page + Meta app review for automation" },
-  { name: "Public announcement page + QR", state: "Idea", best: "A link on the notice board and in every message that always shows the latest notices", cost: "Free", effort: "Small public page; QR is already built in" },
+  { name: "Member portal + WhatsApp menu", state: "Available", best: "Members check their status, news, meetings and permits, and send requests — on the web or by sending HI on WhatsApp", cost: "Free (WhatsApp replies inside the 24-hour window are free)", effort: "None — Communication → Member portal" },
   { name: "Member app notifications (PWA push)", state: "Idea", best: "When members get a login to view their own record", cost: "Free", effort: "Member portal first" },
   { name: "USSD / “Please Call Me”", state: "Idea", best: "Feature-phone members with no data", cost: "USSD aggregator fees", effort: "Aggregator contract; longer lead time" },
 ];
@@ -116,6 +118,7 @@ export function renderCommunication(ctx) {
     { id: "compose", label: ctx.notices && ctx.notices().length ? `Compose (${ctx.notices().length})` : "Compose" },
     { id: "history", label: "History" },
     { id: "inbox", label: unread ? `Inbox (${unread})` : "Inbox" },
+    { id: "portal", label: "Member portal" },
     { id: "channels", label: "Channels" },
   ];
   ctx.strip.innerHTML = h.subtabStrip("communication", tabs);
@@ -125,7 +128,7 @@ export function renderCommunication(ctx) {
     if (!S.loading) load(ctx);
     return;
   }
-  ({ compose: renderCompose, history: renderHistory, inbox: renderInbox, channels: renderChannels }[cur] || renderCompose)(ctx);
+  ({ compose: renderCompose, history: renderHistory, inbox: renderInbox, portal: renderPortal, channels: renderChannels }[cur] || renderCompose)(ctx);
 }
 async function load(ctx) {
   S.loading = true;
@@ -208,6 +211,7 @@ function renderCompose(ctx) {
       <button type="button" class="btn" id="cm-manual"${manWhy ? ` disabled title="${esc(manWhy)}"` : ""}>Send one-by-one on WhatsApp (${aud.reach.length})</button>
       <button type="button" class="btn" id="cm-print"${need ? ` disabled title="${esc(need)}"` : ""}>Print notice</button>
       <button type="button" class="btn" id="cm-copy"${need ? ` disabled title="${esc(need)}"` : ""}>Copy message</button>
+      <button type="button" class="btn" id="cm-portal"${need ? " disabled" : ""} title="${esc(need || "Publish this message as a notice on the member portal (members also get it on WhatsApp when they send NEWS)")}">Post to member portal</button>
       ${!waConnected() ? `<p class="hint" style="margin:6px 0 0;">WhatsApp Business isn't connected yet — one-by-one sending works now. <a href="#" id="cm-goch">Connect it</a>.</p>` : ""}
       ${apiWhy && waConnected() ? `<p class="hint" style="margin:6px 0 0;">${esc(apiWhy)}</p>` : ""}`
       : `<p class="hint">You have view-only access. Ask an editor to send messages.</p>`;
@@ -216,6 +220,7 @@ function renderCompose(ctx) {
     on("#cm-manual", () => manualQueue(ctx, aud));
     on("#cm-print", () => printNotice(ctx, aud));
     on("#cm-copy", () => copyMessage(ctx, aud));
+    on("#cm-portal", () => noticeModal(ctx, { title: d.title.trim(), body: resolve(ctx, d.body), category: TPL_CATEGORY[d.tpl] || "General", published: true }));
     const go = $("#cm-goch"); if (go) go.onclick = (e) => { e.preventDefault(); h.SUBTAB.communication = "channels"; ctx.rerender(); };
   };
   dyn();
@@ -431,12 +436,12 @@ function renderInbox(ctx) {
   const nNew = rows.filter((m) => m.status === "new").length;
   ctx.body.innerHTML = `${errBanner(ctx)}
   <div class="card">
-    <div class="card-head"><div><h3>Inbox</h3><span class="hint">Replies members send to your WhatsApp Business number.${nNew ? ` ${nNew} new.` : ""}</span></div>
+    <div class="card-head"><div><h3>Inbox</h3><span class="hint">Replies members send to your WhatsApp Business number, and requests sent from the member portal.${nNew ? ` ${nNew} new.` : ""}</span></div>
       <button type="button" class="btn small" id="cm-refresh">Refresh</button></div>
     ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Received</th><th>From</th><th>Message</th><th></th></tr></thead><tbody>
       ${rows.map((m, i) => { const r = byNum.get(m.from_phone);
         return `<tr${m.status === "new" ? ' style="background:var(--surface-2);"' : ""}><td>${esc(when(m.received_at))}<div class="hint">${esc(ago(m.received_at))}</div></td>
-        <td><b>${esc(r ? r[1] : m.profile_name || "Unknown number")}</b><div class="hint mono">${esc(h.prettyCell(m.from_phone))}</div>${r ? "" : `<div class="hint">Not matched to a member</div>`}</td>
+        <td><b>${esc(m.msg_type === "portal" ? m.profile_name || (r && r[1]) || "Member" : r ? r[1] : m.profile_name || "Unknown number")}</b>${m.msg_type === "portal" ? ` ${h.pill("Member portal", "neutral")}` : ""}<div class="hint mono">${esc(m.from_phone ? h.prettyCell(m.from_phone) : "No cell number")}</div>${r || m.msg_type === "portal" ? "" : `<div class="hint">Not matched to a member</div>`}</td>
         <td style="max-width:360px;white-space:pre-wrap;">${esc(m.body || "")}</td>
         <td style="white-space:nowrap;">${ctx.canEdit ? `<button type="button" class="btn small primary" data-cm-reply="${i}">Reply</button> <button type="button" class="btn small" data-cm-toggle="${i}">${m.status === "new" ? "Mark handled" : "Reopen"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
       : h.stateHtml("empty", waConnected() ? "No replies yet. When a member answers one of your messages it appears here." : "Connect WhatsApp Business (Channels) and set up the webhook to receive member replies here.")}
@@ -451,17 +456,17 @@ function renderInbox(ctx) {
 }
 function replyModal(ctx, m, member) {
   const { h } = ctx, { esc } = h;
-  const inWindow = Date.now() - new Date(m.received_at) < 24 * 3600 * 1000;
+  const inWindow = m.msg_type !== "portal" && Date.now() - new Date(m.received_at) < 24 * 3600 * 1000;
   const canApi = waConnected() && inWindow;
   const { scrim, close } = h.govModal("Reply to " + (member ? member[1] : m.profile_name || h.prettyCell(m.from_phone)), `
     ${bubble(m.body || "")}
     <div class="field" style="margin-top:12px;"><label for="rp-body">Your reply</label><textarea id="rp-body" rows="4"></textarea></div>
-    <p class="hint" style="margin:0;">${canApi ? "This member wrote within the last 24 hours, so you can reply directly from the platform." : waConnected() ? "More than 24 hours have passed, so WhatsApp only allows an approved template message — open the chat in WhatsApp instead." : "Open the chat in WhatsApp to reply."}</p>
+    <p class="hint" style="margin:0;">${m.msg_type === "portal" ? "Sent from the member portal. Reply in WhatsApp (or phone the member), then it's marked handled — the member sees “Handled” on their portal." : canApi ? "This member wrote within the last 24 hours, so you can reply directly from the platform." : waConnected() ? "More than 24 hours have passed, so WhatsApp only allows an approved template message — open the chat in WhatsApp instead." : "Open the chat in WhatsApp to reply."}</p>
     <div id="rp-msg" class="hint" style="margin-top:8px;"></div>`,
     `<button class="btn" data-act="close" type="button">Cancel</button>${canApi ? '<button class="btn primary" type="button" id="rp-api">Send from platform</button>' : ""}<button class="btn" type="button" id="rp-wa">Open in WhatsApp</button>`, 520);
   const $ = (s) => scrim.querySelector(s), text = () => $("#rp-body").value.trim();
   const done = async () => { try { await api.markCommInbound(m.id, "handled"); m.status = "handled"; } catch (e) {} close(); ctx.rerender(); };
-  $("#rp-wa").onclick = () => { if (!text()) { $("#rp-msg").textContent = "Type a reply first."; return; } window.open(`https://wa.me/${m.from_phone}?text=${encodeURIComponent(text())}`, "_blank", "noopener"); done(); };
+  $("#rp-wa").onclick = () => { if (!text()) { $("#rp-msg").textContent = "Type a reply first."; return; } if (!m.from_phone) { $("#rp-msg").textContent = "This member gave no cell number — contact them another way, then mark it handled."; return; } window.open(`https://wa.me/${m.from_phone}?text=${encodeURIComponent(text())}`, "_blank", "noopener"); done(); };
   const a = $("#rp-api");
   if (a) a.onclick = async () => {
     if (!text()) { $("#rp-msg").textContent = "Type a reply first."; return; }
@@ -470,6 +475,152 @@ function replyModal(ctx, m, member) {
       const res = await api.whatsappSend({ org_id: ctx.orgId, mode: "text", body: text(), recipients: [{ beneficiary_id: member ? member._id || null : null, name: member ? member[1] : m.profile_name || "", phone: m.from_phone }] });
       if (res.sent) { h.toast("Reply sent."); done(); } else { $("#rp-msg").textContent = "Not sent: " + (((res.results || [])[0] || {}).error || "unknown error"); a.disabled = false; }
     } catch (e) { $("#rp-msg").textContent = "Not sent: " + ((e && e.message) || e); a.disabled = false; }
+  };
+}
+
+/* ------------------------------------------------------- member portal --- */
+/* The beneficiaries' own portal (portal.html → member-portal Edge Function) and the WhatsApp member menu
+   (whatsapp-webhook). Here staff share the link, publish notices members see there (and get on WhatsApp
+   when they send NEWS), set the office details the portal and the menu show, and switch either off. */
+const NOTICE_CATS = ["General", "Meeting", "Verification", "Benefit", "Land & projects", "Urgent"];
+const TPL_CATEGORY = { agm: "Meeting", reminder: "Meeting", docs: "Verification", benefit: "Benefit", contact: "General", condolence: "General", general: "General" };
+const portalUrl = (ctx) => new URL("portal.html", location.href.replace(/[#?].*$/, "")).href + "#o=" + ctx.orgId;
+async function loadPortal(ctx) {
+  S.portalLoading = true;
+  try { S.portal = await api.loadMemberPortal(ctx.orgId); S.portalError = ""; }
+  catch (e) { S.portalError = (e && e.message) || String(e); }
+  S.portalLoading = false; ctx.rerender();
+}
+function renderPortal(ctx) {
+  const { h } = ctx, { esc } = h;
+  if (!S.portal && !S.portalError) { ctx.body.innerHTML = h.stateHtml("loading", "Loading the member portal…"); if (!S.portalLoading) loadPortal(ctx); return; }
+  if (S.portalError && !S.portal) {
+    ctx.body.innerHTML = `<div class="illus-banner" role="alert" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><span>Couldn't load the member portal: ${esc(S.portalError)}</span><button type="button" class="btn small" id="mp-retry" style="margin-left:auto;">Retry</button></div>`;
+    ctx.body.querySelector("#mp-retry").onclick = () => { S.portalError = ""; ctx.rerender(); };
+    return;
+  }
+  const P = S.portal, st = P.settings, url = portalUrl(ctx), today = new Date().toISOString().slice(0, 10);
+  const waNum = waConnected() ? String(((S.wa && S.wa.settings) || {}).display_phone_number || "").replace(/\D/g, "") : "";
+  let qr = ""; try { qr = h.qrSvg ? h.qrSvg(url, { dark: "#111", light: "#fff", quiet: 2 }) : ""; } catch (e) {}
+  const live = (n) => n.published && (!n.expires_on || n.expires_on >= today);
+  ctx.body.innerHTML = `
+  <div class="cm-grid">
+    <div class="card">
+      <div class="card-head"><div><h3>Member portal ${st.enabled === false ? h.pill("Switched off", "warning") : h.pill("Live", "good")}</h3>
+        <span class="hint">Beneficiaries sign in on their phone with their ID number (or member number + surname) to see their status, digital member card, news, meetings and permits, and to send requests — which arrive in the Inbox.</span></div></div>
+      <div class="field"><label for="mp-url">Portal link</label><input id="mp-url" type="text" readonly value="${esc(url)}"></div>
+      <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">
+        ${qr ? `<div style="width:132px;">${qr.replace("<svg ", '<svg width="132" height="132" style="border:1px solid var(--border);border-radius:6px;" ')}</div>` : ""}
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:200px;">
+          <button type="button" class="btn primary" id="mp-share" style="background:#25d366;border-color:#25d366;color:#06361a;">Share on WhatsApp</button>
+          <button type="button" class="btn" id="mp-copy">Copy link</button>
+          <button type="button" class="btn" id="mp-poster">Print QR poster</button>
+          <button type="button" class="btn" id="mp-open">Open the portal</button>
+        </div>
+      </div>
+      <div class="grid grid-3" style="margin-top:12px;gap:8px;">
+        ${h.statTile("Members signed in", P.stats.members, "Last 30 days", P.stats.members ? "good" : "")}
+        ${h.statTile("Sign-ins", P.stats.signIns, P.stats.viaWhatsApp ? `${P.stats.viaWhatsApp} via WhatsApp link` : "", "")}
+        ${h.statTile("Couldn't sign in", P.stats.failed, P.stats.failed ? "May need help at the office" : "", P.stats.failed ? "warning" : "")}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><h3>WhatsApp member menu ${waConnected() ? (st.whatsapp_bot === false ? h.pill("Off", "neutral") : h.pill("On", "good")) : h.pill("Needs WhatsApp Business", "neutral")}</h3>
+        <span class="hint">Members send one word to your WhatsApp Business number and get an instant answer. Anything else they type waits in the Inbox for a person.</span></div></div>
+      ${bubble("HI → the menu\n1 / STATUS → their verification status\n2 / NEWS → the latest notices below\n3 / MEETINGS → upcoming general meetings\n4 / PORTAL → a one-time sign-in link for the portal\n5 / OFFICE → your office details\nSTOP → no more announcements")}
+      <p class="hint" style="margin:8px 0 0;">Members are recognised by the cell number on their register record — WhatsApp has already verified it. Committee (EXCO/FINCOM) and external meetings are never shown.</p>
+      ${waConnected() ? "" : `<p class="hint" style="margin:6px 0 0;">Connect WhatsApp Business under <a href="#" id="mp-goch">Channels</a> to turn the menu on. The portal works without it.</p>`}
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px;">
+    <div class="card-head"><div><h3>Notices on the portal</h3><span class="hint">What members see under News (and receive on WhatsApp when they send NEWS). Pinned notices stay on top; a notice disappears after its "show until" date.</span></div>
+      ${ctx.canEdit ? `<button type="button" class="btn primary" id="mp-new">New notice</button>` : ""}</div>
+    ${P.notices.length ? `<div class="table-wrap"><table><thead><tr><th>Notice</th><th>Category</th><th>Date</th><th>Shown</th><th></th></tr></thead><tbody>
+      ${P.notices.map((n, i) => `<tr><td><b>${n.pinned ? "📌 " : ""}${esc(n.title)}</b><div class="hint" style="max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(n.body || "")}</div></td>
+        <td>${esc(n.category || "General")}</td><td>${esc(n.event_date || "—")}</td>
+        <td>${live(n) ? h.pill("Visible", "good") : n.published ? h.pill("Expired", "neutral") : h.pill("Draft", "neutral")}<div class="hint">${esc(when(n.created_at))}</div></td>
+        <td style="white-space:nowrap;">${ctx.canEdit ? `<button type="button" class="btn small" data-mp-edit="${i}">Edit</button> <button type="button" class="btn small danger" data-mp-del="${i}">Delete</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : h.stateHtml("empty", "No notices yet. Post meeting dates, verification days, benefit payments and project news here — or use “Post to member portal” in Compose.")}
+  </div>
+  <div class="card" style="margin-top:14px;">
+    <div class="card-head"><div><h3>Portal settings</h3><span class="hint">Shown on the portal's Help page and in the WhatsApp OFFICE reply.</span></div></div>
+    <div class="cm-filters">
+      <div class="field"><label for="mp-phone">Office phone</label><input id="mp-phone" type="text" maxlength="40" value="${esc(st.office_phone || "")}" placeholder="e.g. 013 000 0000"></div>
+      <div class="field"><label for="mp-hours">Office hours</label><input id="mp-hours" type="text" maxlength="80" value="${esc(st.office_hours || "")}" placeholder="e.g. Mon–Fri 08:00–16:00"></div>
+      <div class="field" style="grid-column:1/-1;"><label for="mp-addr">Office address</label><input id="mp-addr" type="text" maxlength="200" value="${esc(st.office_address || "")}"></div>
+      <div class="field" style="grid-column:1/-1;"><label for="mp-welcome">Welcome message on the sign-in page <span class="hint">(optional)</span></label><textarea id="mp-welcome" rows="2" maxlength="500">${esc(st.welcome || "")}</textarea></div>
+    </div>
+    <label class="cm-check"><input type="checkbox" id="mp-enabled"${st.enabled === false ? "" : " checked"}> Member portal is on</label>
+    <label class="cm-check"><input type="checkbox" id="mp-bot"${st.whatsapp_bot === false ? "" : " checked"}> Answer the WhatsApp member menu automatically</label>
+    ${ctx.canEdit ? `<div style="margin-top:10px;"><button type="button" class="btn primary" id="mp-save">Save settings</button></div>` : ""}
+  </div>`;
+  const $ = (q) => ctx.body.querySelector(q);
+  const msg = `*${ctx.cpa().name || "Our CPA"} — member portal*\n\nCheck your verification status, see CPA news and meetings, and send requests to the office — on your phone:\n${url}\n\nSign in with your ID number.${waNum ? `\n\nOr save our WhatsApp number +${waNum} and send *HI* for the menu.` : ""}`;
+  $("#mp-share").onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener");
+  $("#mp-copy").onclick = async () => { try { await navigator.clipboard.writeText(url); h.toast("Link copied."); } catch (e) { $("#mp-url").select(); h.toast("Select the link and copy it.", true); } };
+  $("#mp-open").onclick = () => window.open(url, "_blank", "noopener");
+  $("#mp-poster").onclick = () => {
+    const w = window.open("", "_blank");
+    if (!w) { h.toast("Allow pop-ups to print the poster.", true); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Member portal</title><style>
+      body{font-family:Inter,Arial,sans-serif;text-align:center;color:#14233F;margin:0;padding:18mm 14mm;}
+      h1{font-size:34pt;margin:0 0 6mm;color:#1F3864;line-height:1.15;font-family:Georgia,serif;font-weight:400;} h2{font-size:17pt;margin:0 0 9mm;font-weight:600;}
+      .qr svg{width:105mm;height:105mm;} ol{text-align:left;display:inline-block;font-size:15pt;line-height:1.7;margin:9mm 0;}
+      .wa{font-size:15pt;margin:4mm 0;} .u{font-family:monospace;font-size:10pt;word-break:break-all;color:#5A6372;} @page{size:A4;margin:0;}</style></head><body>
+      <h1>Your member portal</h1><h2>${esc(ctx.cpa().name || "")} — status, news, meetings &amp; requests</h2>
+      <div class="qr">${qr}</div>
+      <ol><li>Point your phone camera at the code.</li><li>Sign in with your ID number.</li><li>See your status, the news and the next meeting.</li></ol>
+      ${waNum ? `<p class="wa">On WhatsApp? Save <b>+${esc(waNum)}</b> and send <b>HI</b>.</p>` : ""}
+      <p class="u">${esc(url)}</p></body></html>`);
+    w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 300);
+  };
+  const go = $("#mp-goch"); if (go) go.onclick = (e) => { e.preventDefault(); h.SUBTAB.communication = "channels"; ctx.rerender(); };
+  const nb = $("#mp-new"); if (nb) nb.onclick = () => noticeModal(ctx, { published: true, category: "General" });
+  ctx.body.querySelectorAll("[data-mp-edit]").forEach((b) => (b.onclick = () => noticeModal(ctx, P.notices[+b.dataset.mpEdit])));
+  ctx.body.querySelectorAll("[data-mp-del]").forEach((b) => (b.onclick = () => {
+    const n = P.notices[+b.dataset.mpDel];
+    h.confirmModal(`Delete the notice “${n.title}”? Members will no longer see it.`, async () => {
+      try { await api.deleteMemberNotice(n.id); P.notices = P.notices.filter((x) => x.id !== n.id); h.toast("Notice deleted."); ctx.rerender(); }
+      catch (e) { h.toast("Couldn't delete: " + ((e && e.message) || e), true); }
+    });
+  }));
+  const sv = $("#mp-save");
+  if (sv) sv.onclick = async () => {
+    const patch = { office_phone: $("#mp-phone").value.trim(), office_hours: $("#mp-hours").value.trim(), office_address: $("#mp-addr").value.trim(),
+      welcome: $("#mp-welcome").value.trim(), enabled: $("#mp-enabled").checked, whatsapp_bot: $("#mp-bot").checked };
+    sv.disabled = true;
+    try { await api.saveMemberPortalSettings(ctx.orgId, patch); Object.assign(P.settings, patch); h.toast("Portal settings saved."); ctx.rerender(); }
+    catch (e) { sv.disabled = false; h.toast("Couldn't save: " + ((e && e.message) || e), true); }
+  };
+}
+function noticeModal(ctx, n0) {
+  const { h } = ctx, { esc } = h, n = { ...n0 };
+  const { scrim, close } = h.govModal(n.id ? "Edit notice" : "New notice for the member portal", `
+    <div class="field"><label for="nt-title">Title</label><input id="nt-title" type="text" maxlength="140" value="${esc(n.title || "")}" placeholder="e.g. AGM on Saturday 20 December"></div>
+    <div class="field"><label for="nt-body">Message</label><textarea id="nt-body" rows="6" maxlength="4000">${esc(n.body || "")}</textarea></div>
+    <div class="cm-filters">
+      <div class="field"><label for="nt-cat">Category</label><select id="nt-cat">${NOTICE_CATS.map((c) => `<option${c === (n.category || "General") ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label for="nt-date">Event date <span class="hint">(optional — listed under Meetings)</span></label><input id="nt-date" type="date" value="${esc(n.event_date || "")}"></div>
+      <div class="field"><label for="nt-exp">Show until <span class="hint">(optional)</span></label><input id="nt-exp" type="date" value="${esc(n.expires_on || "")}"></div>
+    </div>
+    <label class="cm-check"><input type="checkbox" id="nt-pin"${n.pinned ? " checked" : ""}> Pin to the top</label>
+    <label class="cm-check"><input type="checkbox" id="nt-pub"${n.published === false ? "" : " checked"}> Visible to members (untick to keep as a draft)</label>
+    <p class="hint" style="margin:8px 0 0;">Members see this the next time they open the portal or send NEWS on WhatsApp. To also message everyone now, use Compose.</p>
+    <div class="hint" id="nt-msg" style="margin-top:6px;"></div>`,
+    `<button class="btn" data-act="close" type="button">Cancel</button><button class="btn primary" type="button" id="nt-save">${n.id ? "Save" : "Publish"}</button>`, 600);
+  const $ = (q) => scrim.querySelector(q);
+  $("#nt-save").onclick = async () => {
+    const row = { id: n.id, title: $("#nt-title").value.trim(), body: $("#nt-body").value.trim(), category: $("#nt-cat").value,
+      event_date: $("#nt-date").value || null, expires_on: $("#nt-exp").value || null, pinned: $("#nt-pin").checked, published: $("#nt-pub").checked };
+    if (!row.title) { $("#nt-msg").textContent = "Add a title."; return; }
+    if (brackets(row.title + row.body)) { $("#nt-msg").textContent = "Fill in the [brackets] first."; return; }
+    $("#nt-save").disabled = true;
+    try {
+      const saved = await api.saveMemberNotice(ctx.orgId, row);
+      if (S.portal) { S.portal.notices = [saved, ...S.portal.notices.filter((x) => x.id !== saved.id)].sort((a, b) => (b.pinned - a.pinned) || (a.created_at < b.created_at ? 1 : -1)); }
+      h.toast(row.published ? "Notice published on the member portal." : "Notice saved as a draft.");
+      close(); ctx.rerender();
+    } catch (e) { $("#nt-save").disabled = false; $("#nt-msg").textContent = "Couldn't save: " + ((e && e.message) || e); }
   };
 }
 
