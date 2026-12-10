@@ -3,7 +3,7 @@
    notifications sent by the member-push Edge Function. Member data itself is never cached here — the
    page keeps the member's last-seen details on their own phone (src/portal.js). Staff pages are outside
    this worker's scope and are never touched. */
-const CACHE = "cpa360-portal-v1";
+const CACHE = "cpa360-portal-v2";
 const SHELL = ["portal.html", "src/portal.js", "config.js", "portal.webmanifest",
   "assets/site/logo.svg", "assets/site/logo-reverse.svg", "assets/site/icons/android-chrome-192x192.png", "assets/site/icons/favicon.svg"];
 const base = new URL("./", self.location).href;

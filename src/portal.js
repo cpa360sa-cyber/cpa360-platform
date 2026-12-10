@@ -137,7 +137,7 @@
       '<div class="msg' + (msgText ? " err" : "") + '" id="msg" role="status">' + esc(msgText || "") + "</div></div>" +
       (info.whatsapp ? '<div class="card"><h2>Use WhatsApp instead</h2><p class="muted">Send <b>PORTAL</b> from the cell number on your record and we\'ll reply with a one-time sign-in link — no ID number needed. Send <b>HI</b> for the full menu.</p>' +
         '<div class="row"><a class="btn wa grow" target="_blank" rel="noopener" href="' + esc(waLink(info.whatsapp, "PORTAL")) + '">Get my link on WhatsApp</a></div></div>' : "") +
-      '<p class="muted small" style="text-align:center;">Only want to check if you are verified? <a href="' + esc(siteBase + "status.html#o=" + org) + '">Use the quick status check</a>.</p>';
+      '<p class="muted small" style="text-align:center;">Only want to check if you are verified? <button type="button" class="linkbtn" data-go="family">Use the quick status check</button>.</p>';
     var $ = function (id) { return document.getElementById(id); };
     function mode(r) {
       useRef = r;
@@ -181,23 +181,59 @@
       tabsEl.hidden = false;
       hdr.innerHTML = '<button type="button" class="linkbtn" id="hdr-refresh">Refresh</button>';
       document.getElementById("hdr-refresh").onclick = function () { load(true); };
-      show(keepTab ? tab : (/^#?.*[#&]t=(news|meetings|services|help)/.exec(location.hash) || [])[1] || "home");
+      var first = keepTab ? tab : viewFromHash();
+      if (!keepTab) { try { history.replaceState({ pv: first }, "", portalLink + (first === "home" ? "" : "&t=" + first)); } catch (e) {} }
+      show(first);
     }).catch(function () {
       if (D) { offline = true; show(tab); return; }
       var c = cacheLoad(); if (c) { showCached(c); return; }
       note("No connection", "Please check your internet connection and try again.");
     });
   }
-  tabsEl.addEventListener("click", function (e) { var b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); });
+  tabsEl.addEventListener("click", function (e) { var b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab); });
+
+  /* ---- navigation: every tab and in-app screen is a history entry, so the phone's Back button (and the
+     browser's) returns to the previous tab or screen. Nothing opens a new page or tab. ---- */
+  var TABS = ["home", "news", "meetings", "services", "help"];
+  var SUBS = { docs: "services", permits: "services", family: "services" };   // in-app screens → the tab they belong to
+  var pushed = 0;                                                               // entries this visit added (so Back stays inside the portal)
+  function viewFromHash() {
+    var m = /[#&]t=([a-z]+)/.exec(location.hash), v = m && m[1];
+    return v && (TABS.indexOf(v) >= 0 || SUBS[v]) ? v : "home";
+  }
+  function go(v, arg) {
+    if (v === tab && !arg && D) { window.scrollTo(0, 0); return; }
+    try { history.pushState({ pv: v }, "", portalLink + (v === "home" ? "" : "&t=" + v)); pushed++; } catch (e) {}
+    if (!D) { if (v === "family") embedView("family"); else signIn(); return; }
+    show(v, arg);
+  }
+  function back(fallback) {
+    if (pushed > 0) { history.back(); return; }
+    if (!D) { signIn(); return; }
+    go(fallback || "home");
+  }
+  window.addEventListener("popstate", function (e) {
+    if (pushed > 0) pushed--;
+    var v = (e.state && e.state.pv) || viewFromHash();
+    if (!D) { if (v === "family") embedView("family"); else if (org) signIn(); return; }
+    show(v);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-go]");
+    if (b && root.contains(b)) { e.preventDefault(); go(b.dataset.go); }
+  });
 
   function newestNotice() { return (D.notices || []).reduce(function (a, n) { return n.created_at > a ? n.created_at : a; }, ""); }
-  function show(t) {
+  function show(t, arg) {
+    if (TABS.indexOf(t) < 0 && !SUBS[t]) t = "home";
+    if (SUBS[t] && !(t === "docs" ? D.links && D.links.intake : true)) t = SUBS[t];
     tab = t;
-    Array.prototype.forEach.call(tabsEl.querySelectorAll("[data-tab]"), function (b) { if (b.dataset.tab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    var active = SUBS[t] || t;
+    Array.prototype.forEach.call(tabsEl.querySelectorAll("[data-tab]"), function (b) { if (b.dataset.tab === active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     if (t === "news") seenSet(newestNotice());
     var nw = newestNotice();
     document.getElementById("news-dot").innerHTML = nw && nw > seenGet() ? '<span class="dot" aria-label="new"></span>' : "";
-    ({ home: home, news: news, meetings: meetingsView, services: services, help: help }[t] || home)();
+    if (SUBS[t]) embedView(t); else ({ home: home, news: news, meetings: meetingsView, services: services, help: help }[t] || home)(arg);
     if (offline) {
       var c = cacheLoad(), at = c && c.at ? new Date(c.at).toLocaleString("en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
       root.insertAdjacentHTML("afterbegin", '<div class="banner" role="status">You\'re offline — showing your details' + (at ? " from " + esc(at) : "") + ". Tap Retry when you have signal.</div>");
@@ -221,14 +257,52 @@
       s.push("Bring your ID and any documents that show your family link (birth or death certificates, affidavits).");
     } else {
       s.push("Bring your <b>ID document</b> (or birth certificate for children) to the next verification day, or give a copy to your family representative.");
-      if (D.links && D.links.intake) s.push('Or <a href="' + esc(intakeUrl()) + '" target="_blank" rel="noopener">send a photo of your ID</a> from your phone.');
+      if (D.links && D.links.intake) s.push('Or <button type="button" class="linkbtn" data-go="docs">send a photo of your ID</button> from your phone.');
       if (!p.id_on_file) s.push("We don't have your ID number on file yet — please bring it so your record can be completed.");
     }
     if (!p.has_phone) s.push('We have no cell number for you. <button type="button" class="linkbtn" data-req="contact">Add your number</button> so we can keep you informed.');
     return s;
   }
   function intakeUrl() { return siteBase + "submit.html#c=" + encodeURIComponent(D.links.intake) + (D.profile.household_ref ? "&h=" + encodeURIComponent(D.profile.household_ref) : ""); }
-  function wireReq() { Array.prototype.forEach.call(root.querySelectorAll("[data-req]"), function (b) { b.onclick = function () { services(b.dataset.req); tab = "services"; Array.prototype.forEach.call(tabsEl.querySelectorAll("[data-tab]"), function (x) { if (x.dataset.tab === "services") x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); }); }; }); }
+  function wireReq() { Array.prototype.forEach.call(root.querySelectorAll("[data-req]"), function (b) { b.onclick = function () { go("services", b.dataset.req); }; }); }
+
+  /* ---- in-app screens: the CPA's documents, permit and status pages, shown inside the portal (same page,
+     portal header and tabs stay). src/embed.js in those pages hides their own header, reports their height
+     and takes the details the portal already knows. ---- */
+  var EMBED = {
+    docs: { label: "Services", title: "Send documents", src: function () { return intakeUrl(); },
+      prefill: function () { return D ? { nm: D.profile.name, nt: D.profile.ref ? "Member number " + D.profile.ref : "" } : {}; } },
+    permits: { label: "Services", title: "Permits", src: function () { return siteBase + "apply.html#o=" + org; },
+      prefill: function () { return D ? { name: D.profile.name, mref: D.profile.ref } : {}; } },
+    family: { label: "Services", title: "Check a family member", src: function () { return siteBase + "status.html#o=" + org; }, prefill: function () { return {}; } },
+  };
+  var frame = null;
+  function embedView(v) {
+    var c = EMBED[v];
+    tabsEl.hidden = !D;
+    if (!D) { hdr.innerHTML = ""; }
+    root.innerHTML = '<div class="subhead"><button type="button" class="backbtn" id="sv-back">&#8249; ' + esc(D ? c.label : "Sign in") + "</button></div>" +
+      (offline ? '<div class="card"><h1>' + esc(c.title) + '</h1><p class="muted">This needs an internet connection. Please try again when you have signal.</p></div>'
+        : '<div class="card embedcard"><iframe id="sv-frame" title="' + esc(c.title) + '" src="' + esc(c.src() + "&embed=1") + '"></iframe></div>');
+    document.getElementById("sv-back").onclick = function () { back(SUBS[v]); };
+    frame = document.getElementById("sv-frame");
+    if (frame) frame.addEventListener("load", function () { sendPrefill(v); });
+  }
+  function sendPrefill(v) {
+    if (!frame || !frame.contentWindow) return;
+    var p = EMBED[v].prefill(), clean = {};
+    Object.keys(p).forEach(function (k) { if (p[k]) clean[k] = p[k]; });
+    try { frame.contentWindow.postMessage({ source: "cpa360-portal", prefill: clean }, location.origin); } catch (e) {}
+  }
+  window.addEventListener("message", function (e) {
+    if (e.origin !== location.origin || !e.data || e.data.source !== "cpa360-embed" || !frame || e.source !== frame.contentWindow) return;
+    if (e.data.height) {
+      var prev = parseInt(frame.style.height, 10) || 0, h = Math.max(240, Math.min(20000, +e.data.height || 0));
+      frame.style.height = h + "px";
+      if (prev && h < prev - 400) window.scrollTo(0, 0);            // the form finished (e.g. "sent") — show its top
+    }
+    if (e.data.ready && SUBS[tab]) sendPrefill(tab);
+  });
 
   function home() {
     var p = D.profile, L = LOOK[p.verification] || LOOK.Pending;
@@ -255,7 +329,7 @@
         '<div class="row"><a class="btn wa grow" target="_blank" rel="noopener" href="' + esc(waLink(D.office.whatsapp, "HI")) + '">Open WhatsApp</a></div></div>' : "") +
       appCards() +
       '<div class="row" style="margin-top:0;"><a class="btn wa grow" target="_blank" rel="noopener" href="' + esc(waLink("", "Members of " + D.cpa_name + ": check your status, news and meetings on the member portal — " + portalLink)) + '">Share the portal on WhatsApp</a></div>';
-    var mn = document.getElementById("more-news"); if (mn) mn.onclick = function () { show("news"); };
+    var mn = document.getElementById("more-news"); if (mn) mn.onclick = function () { go("news"); };
     wireReq(); wireApp();
   }
 
@@ -290,9 +364,9 @@
   function services(preKind) {
     var p = D.profile, kinds = D.request_kinds || {};
     var tiles = [];
-    if (D.links && D.links.intake) tiles.push('<a class="tile" target="_blank" rel="noopener" href="' + esc(intakeUrl()) + '"><span class="i">&#128247;</span>Send documents<small>Photo of your ID, birth or death certificates</small></a>');
-    tiles.push('<a class="tile" target="_blank" rel="noopener" href="' + esc(siteBase + "apply.html#o=" + org) + '"><span class="i">&#128221;</span>Permits<small>Apply for a permit or track an application</small></a>');
-    tiles.push('<a class="tile" target="_blank" rel="noopener" href="' + esc(siteBase + "status.html#o=" + org) + '"><span class="i">&#128269;</span>Check a family member<small>Status of a parent or grandparent</small></a>');
+    if (D.links && D.links.intake) tiles.push('<button type="button" class="tile" data-go="docs"><span class="i">&#128247;</span>Send documents<small>Photo of your ID, birth or death certificates</small></button>');
+    tiles.push('<button type="button" class="tile" data-go="permits"><span class="i">&#128221;</span>Permits<small>Apply for a permit or track an application</small></button>');
+    tiles.push('<button type="button" class="tile" data-go="family"><span class="i">&#128269;</span>Check a family member<small>Status of a parent or grandparent</small></button>');
     tiles.push('<button type="button" class="tile" id="tile-req"><span class="i">&#9993;</span>Ask the office<small>Questions, corrections, card, contact details</small></button>');
     var permits = D.permits || [], reqs = D.requests || [];
     root.innerHTML = '<div class="card"><h1>Services</h1><div class="tiles">' + tiles.join("") + "</div></div>" +
