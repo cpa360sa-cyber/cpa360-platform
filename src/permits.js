@@ -25,11 +25,11 @@ export const P = {
 };
 const WIDTH = 44;
 const APPLICANT_TYPES = ["CPA member", "Non-member", "Contractor / company"];
-const OPEN_STAGES = ["Application Received", "Under Review", "Site Inspection", "More Info Needed", "Awaiting Payment", "Approved"];
+const OPEN_STAGES = ["Application Received", "Under Review", "Site Inspection", "More Info Needed", "Awaiting Decision", "Awaiting Payment", "Approved"];
 const CLOSED_STAGES = ["Rejected", "Withdrawn", "Revoked"];
 const HELD_STATUSES = ["Valid", "Under Renewal", "Application in progress", "Not Started", "Expired"];
 const STAGE_TONE = {
-  "Application Received": "warning", "Under Review": "warning", "Site Inspection": "warning", "More Info Needed": "warning",
+  "Application Received": "warning", "Under Review": "warning", "Site Inspection": "warning", "More Info Needed": "warning", "Awaiting Decision": "warning",
   "Awaiting Payment": "warning", "Approved": "good", "Issued": "good", "Expired": "critical", "Suspended": "critical",
   "Revoked": "critical", "Rejected": "critical", "Withdrawn": "neutral", "Not Started": "neutral",
 };
@@ -78,7 +78,7 @@ export const feeFor = (t, qty) => Math.round(((+t.fee || 0) + (+t.fee_per_unit |
 const feeRule = (c, t) => +t.fee_per_unit > 0
   ? `${+t.fee > 0 ? c.fmtR(t.fee) + " + " : ""}${c.fmtR(t.fee_per_unit)} per ${t.unit_name || "unit"}`
   : +t.fee > 0 ? c.fmtR(t.fee) : "No fee";
-const preApproval = (r) => ["Application Received", "Under Review", "Site Inspection", "More Info Needed"].includes(shownStage(r));
+const preApproval = (r) => ["Application Received", "Under Review", "Site Inspection", "More Info Needed", "Awaiting Decision"].includes(shownStage(r));
 const stagePill = (c, s) => c.pill(c.esc(s), STAGE_TONE[s] || "neutral");
 
 async function ensureTypes(c) {
@@ -91,6 +91,7 @@ const activeTypes = () => (TYPES || []).filter((t) => t.active);
 /* ================================================================== the tab === */
 export function renderPermitsTab(host, c) {
   if (!TYPES) { host.innerHTML = `<p class="hint">Loading permits…</p>`; ensureTypes(c).then(() => renderPermitsTab(host, c)); return; }
+  ensureSettings(c);
   // pull in applications that arrived online since the page loaded (at most once a minute)
   if (Date.now() - lastSync > 60000) {
     lastSync = Date.now();
@@ -98,17 +99,19 @@ export function renderPermitsTab(host, c) {
       if (n) { c.toast(`${n} new permit application${n > 1 ? "s" : ""} received online.`); if (host.isConnected) renderPermitsTab(host, c); }
     }).catch(() => {});
   }
-  const view = c.SUBTAB.permitView || "issued";
+  const view = c.SUBTAB.permitView || "flow";
   const iss = issuedRows(c), held = heldRows(c);
   const newN = iss.filter((r) => shownStage(r) === "Application Received").length;
   const heldAlert = held.filter((r) => ["Expired", "Expiring Soon"].includes(heldStatus(r))).length;
+  const waiting = iss.filter((r) => OPEN_STAGES.includes(shownStage(r)) || (shownStage(r) === "Issued" && !r._sentAt && r[P.issuedOn] >= addDays(todayIso(), -60))).length;
   host.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;" role="tablist" aria-label="Permits and licences">
+      <button type="button" class="btn${view === "flow" ? " primary" : ""}" data-pv="flow" role="tab" aria-selected="${view === "flow"}">Application flow${waiting ? ` · ${waiting} in progress` : ""}</button>
       <button type="button" class="btn${view === "issued" ? " primary" : ""}" data-pv="issued" role="tab" aria-selected="${view === "issued"}">Permits we issue${newN ? ` · ${newN} new` : ""}</button>
       <button type="button" class="btn${view === "held" ? " primary" : ""}" data-pv="held" role="tab" aria-selected="${view === "held"}">Licences we hold${heldAlert ? ` · ${heldAlert} need attention` : ""}</button>
     </div><div id="pm-body"></div>`;
   host.querySelectorAll("[data-pv]").forEach((b) => (b.onclick = () => { c.SUBTAB.permitView = b.dataset.pv; renderPermitsTab(host, c); }));
   const body = host.querySelector("#pm-body");
-  (view === "held" ? renderHeld : renderIssued)(body, c, () => renderPermitsTab(host, c));
+  ({ held: renderHeld, issued: renderIssued }[view] || renderFlow)(body, c, () => renderPermitsTab(host, c));
 }
 
 /* ------------------------------------------------------------ permits we issue --- */
@@ -293,11 +296,12 @@ async function newApplication(c, rerender, prefill) {
 /* =============================================================== the case file === */
 function stepper(c, r) {
   const t = typeOf(r), st = shownStage(r);
-  const steps = ["Received", "Review", ...(t.requires_inspection || r[P.inspDate] ? ["Inspection"] : []), "Approved", ...(+r[P.fee] > 0 ? ["Paid"] : []), "Issued"];
+  const steps = ["Received", "Screening", ...(t.requires_inspection || r[P.inspDate] ? ["Inspection"] : []), "Recommended", "Approved", ...(+r[P.fee] > 0 ? ["Paid"] : []), "Issued", "Sent"];
+  const post = ["Approved", "Awaiting Payment", "Issued", "Expired", "Suspended", "Revoked"].includes(st);
   const reached = {
-    Received: true, Review: st !== "Application Received", Inspection: !!r[P.inspDate],
-    Approved: ["Approved", "Awaiting Payment", "Issued", "Expired", "Suspended", "Revoked"].includes(st),
-    Paid: ["Paid", "Waived"].includes(r[P.feeStatus]), Issued: ["Issued", "Expired", "Suspended", "Revoked"].includes(st),
+    Received: true, Screening: st !== "Application Received", Inspection: !!r[P.inspDate],
+    Recommended: !!(r._screen && r._screen.rec) || st === "Awaiting Decision" || post, Approved: post,
+    Paid: ["Paid", "Waived"].includes(r[P.feeStatus]), Issued: ["Issued", "Expired", "Suspended", "Revoked"].includes(st), Sent: !!r._sentAt,
   };
   const bad = CLOSED_STAGES.includes(st) || ["Suspended", "Expired"].includes(st);
   return `<ol style="display:flex;flex-wrap:wrap;gap:4px;list-style:none;padding:0;margin:10px 0 14px;">${steps.map((s, i) => {
@@ -321,23 +325,28 @@ function detailsHtml(c, r) {
 }
 function actionsFor(r) {
   const st = shownStage(r), a = [];
-  if (st === "Application Received") a.push(["review", "Start review", "primary"]);
+  if (st === "Application Received") a.push(["review", "Start screening", "primary"], ["ack", "Acknowledge to applicant", ""]);
   if (["Application Received", "Under Review", "Site Inspection", "More Info Needed"].includes(st)) {
-    if (st === "More Info Needed") a.push(["review", "Info received — resume review", "primary"]);
+    if (st === "More Info Needed") a.push(["review", "Info received — resume screening", "primary"]);
+    if (["Under Review", "Site Inspection"].includes(st)) a.push(["recommend", "Recommend to the committee", "primary"]);
     a.push(["inspect", "Record site inspection", ""]);
     if (st !== "More Info Needed") a.push(["info", "Ask for more information", ""]);
-    a.push(["approve", "Approve", st === "Application Received" ? "" : "primary"], ["reject", "Reject", "danger"], ["withdraw", "Withdrawn", ""]);
+    a.push(["approve", "Approve directly", ""], ["reject", "Reject", "danger"], ["withdraw", "Withdrawn", ""]);
   }
+  if (st === "Awaiting Decision") a.push(["approve", "Approve", "primary"], ["reject", "Reject", "danger"], ["back", "Send back to screening", ""], ["withdraw", "Withdrawn", ""]);
   if (st === "Awaiting Payment") a.push(["pay", "Record payment", "primary"], ["waive", "Waive fee", ""], ["reject", "Cancel (reject)", "danger"]);
   if (st === "Approved") a.push(["issue", "Issue permit", "primary"]);
-  if (["Issued", "Expired", "Suspended", "Revoked"].includes(st)) a.push(["cert", "Certificate (print / PDF)", st === "Issued" ? "primary" : ""], ["word", "Certificate (Word)", ""]);
+  if (st === "Issued") a.push(["send", r._sentAt ? "Send permit again" : "Send permit to holder", r._sentAt ? "" : "primary"]);
+  if (["Issued", "Expired", "Suspended", "Revoked"].includes(st)) a.push(["cert", "Certificate (print / PDF)", ""], ["word", "Certificate (Word)", ""], ["digital", "Digital permit", ""]);
   if (st === "Issued") a.push(["return", "Record harvest return / use", ""], ["inspect", "Record inspection", ""], ["violation", "Record violation", ""], ["suspend", "Suspend", "danger"]);
   if (st === "Suspended") a.push(["reinstate", "Reinstate", "primary"], ["revoke", "Revoke", "danger"]);
   if (st === "Issued") a.push(["revoke", "Revoke", "danger"]);
   if (["Issued", "Expired"].includes(st)) a.push(["renew", "Renew", ""]);
   return a;
 }
+let CASE_CLOSE = null;     // only one case file open at a time (messages re-open it after sending)
 function openCase(c, r, rerender) {
+  if (CASE_CLOSE) { try { CASE_CLOSE(); } catch (err) {} CASE_CLOSE = null; }
   const e = c.esc, st = shownStage(r);
   const btn = ([k, label, cls]) => `<button type="button" class="btn small${cls ? " " + cls : ""}" data-pa="${k}">${e(label)}</button>`;
   const { scrim, close } = c.govModal(`${r[P.type] || "Permit"} — ${r[P.appName] || ""}`, `
@@ -347,15 +356,19 @@ function openCase(c, r, rerender) {
       <span style="margin-left:auto;">${c.docChip("permit-application", r._id, "Application documents")} <span class="hint">documents</span></span>
     </div>
     ${stepper(c, r)}
+    ${r._sentAt ? `<p class="hint" style="margin:-6px 0 10px;">Permit sent to the holder ${e(c.fmtDay(String(r._sentAt).slice(0, 10)))}${r._sentVia ? " by " + e(r._sentVia) : ""}.</p>` : ""}
     ${c.CAN_EDIT ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">${actionsFor(r).map(btn).join("")}
       ${r[P.phone] ? `<button type="button" class="btn small" data-pa="wa" style="background:#25d366;border-color:#25d366;color:#06361a;">WhatsApp applicant</button>` : ""}
       ${r[P.email] && ["Issued"].includes(st) ? `<button type="button" class="btn small" data-pa="email">${r[P.emailed] ? "Re-email permit" : "Email permit"}</button>` : ""}</div>` : ""}
+    <div id="pm-screen"></div>
     ${detailsHtml(c, r)}
     <h4 style="margin:18px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-muted);">Case history</h4>
     ${c.CAN_EDIT ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><input id="pm-note" type="text" placeholder="Add a note to the history…" style="flex:1;min-width:200px;"><button type="button" class="btn small" id="pm-note-add">Add note</button></div>` : ""}
     <div id="pm-hist" class="hint">Loading…</div>`,
     `${c.CAN_EDIT ? `<button class="btn" type="button" data-pa="edit">Edit details</button>` : ""}<button class="btn primary" data-act="close" type="button">Close</button>`, 880);
-  const reopen = () => { close(); rerender(); const fresh = c.DATA.assets.permits.find((x) => x === r); if (fresh) openCase(c, fresh, rerender); };
+  CASE_CLOSE = close;
+  const reopen = () => { if (CASE_CLOSE === close) CASE_CLOSE = null; close(); rerender(); const fresh = c.DATA.assets.permits.find((x) => x === r); if (fresh) openCase(c, fresh, rerender); };
+  if ([...OPEN_STAGES.filter((s) => !["Awaiting Payment", "Approved"].includes(s))].includes(st) || (r._screen && (r._screen.rec || r._screen.items))) screeningPanel(c, r, scrim.querySelector("#pm-screen"), reopen);
   c.wireDocChips(scrim, [r], () => `${refOf(r)} — ${r[P.appName] || "applicant"}`);
   const hist = scrim.querySelector("#pm-hist");
   const loadHist = () => {
@@ -370,8 +383,8 @@ function openCase(c, r, rerender) {
   };
   loadHist();
   const log = (ev) => (r._id ? c.repo.addPermitEvent(c.orgId, r._id, ev).catch(() => {}) : Promise.resolve());
-  const save = (ev) => c.commit("permits").then(() => log(ev)).then(reopen);
-  const setStage = (s) => { r[P.stage] = s; r[P.status] = s === "Issued" ? "Valid" : ["Rejected", "Revoked", "Suspended", "Withdrawn"].includes(s) ? s : "Not Started"; };
+  const save = (ev, tell) => c.commit("permits").then(() => log(ev)).then(reopen).then(() => { if (tell) notifyApplicant(c, r, tell, reopen); });
+  const setStage = (s) => { if (r[P.stage] !== s) r._stageAt = new Date().toISOString(); r[P.stage] = s; r[P.status] = s === "Issued" ? "Valid" : ["Rejected", "Revoked", "Suspended", "Withdrawn"].includes(s) ? s : "Not Started"; };
   const noteAdd = scrim.querySelector("#pm-note-add");
   if (noteAdd) noteAdd.onclick = () => {
     const v = scrim.querySelector("#pm-note").value.trim(); if (!v) return;
@@ -382,7 +395,7 @@ function openCase(c, r, rerender) {
     review: () => { setStage("Under Review"); save({ kind: "stage", title: "Review started" }); },
     info: () => c.openModal("Ask for more information", [
       { key: "what", label: "What do you need from the applicant? (they see this when they track the application)", type: "textarea", value: "", required: true },
-    ], (o) => { setStage("More Info Needed"); r[P.decision] = o.what; save({ kind: "stage", title: "More information requested", detail: o.what }); }, "Save"),
+    ], (o) => { setStage("More Info Needed"); r[P.decision] = o.what; save({ kind: "stage", title: "More information requested", detail: o.what }, "info"); }, "Save"),
     inspect: () => c.openModal("Site inspection", [
       { key: "date", label: "Date of inspection", type: "date", value: r[P.inspDate] || todayIso(), required: true },
       { key: "by", label: "Inspected by", type: "text", value: r[P.inspector] || me },
@@ -396,7 +409,9 @@ function openCase(c, r, rerender) {
     approve: () => {
       const from = isIso(r[P.from]) && r[P.from] >= todayIso() ? r[P.from] : todayIso();
       const to = isIso(r[P.to]) && r[P.to] > from ? r[P.to] : addDays(from, (+t.validity_days || 90) - 1);
+      const rec = r._screen && r._screen.rec;
       c.openModal("Approve the application", [
+        ...(rec ? [{ key: "rec", label: "Recommendation", type: "info", value: `${rec.decision}${rec.by ? " — " + rec.by : ""}${rec.notes ? ": " + rec.notes : ""}` }] : []),
         { key: "info", label: "After approval", type: "info", value: feeFor(t, r[P.qty]) > 0 || +r[P.fee] > 0 ? "The application waits for the fee; once it is paid (or waived) you can issue the permit." : "No fee — you can issue the permit straight away." },
         { key: "item", label: `Authorised — ${t.item_label}`, type: "text", value: r[P.item], required: true },
         { key: "qty", label: `Authorised — ${t.qty_label}`, type: "text", value: r[P.qty], required: true },
@@ -404,7 +419,7 @@ function openCase(c, r, rerender) {
         { key: "to", label: `Valid until (standard: ${t.validity_days} days)`, type: "date", value: to, required: true },
         { key: "fee", label: `Permit fee (R) — standard: ${feeRule(c, t)}; 0 for no fee`, type: "number", value: r[P.fee] === "" ? feeFor(t, r[P.qty]) : r[P.fee] },
         { key: "cond", label: "Conditions (printed on the permit)", type: "textarea", value: r[P.conditions] || t.conditions || "" },
-        { key: "by", label: "Approved by (name / committee, resolution no.)", type: "text", value: r[P.decidedBy] || "EXCO / Land Committee" },
+        { key: "by", label: "Approved by (name / committee, resolution no.)", type: "text", value: r[P.decidedBy] || (SETTINGS && SETTINGS.approver) || "EXCO / Land Committee" },
       ], (o) => {
         if (o.to < o.from) { c.toast("‘Valid until’ is before ‘Valid from’.", true); return false; }
         let fee = Math.max(0, parseFloat(o.fee) || 0);
@@ -413,13 +428,14 @@ function openCase(c, r, rerender) {
         Object.assign(r, { [P.item]: o.item, [P.qty]: o.qty, [P.from]: o.from, [P.to]: o.to, [P.validText]: o.to, [P.fee]: fee, [P.conditions]: o.cond,
           [P.decidedBy]: o.by, [P.decidedOn]: todayIso(), [P.decision]: "", [P.feeStatus]: fee > 0 ? (r[P.feeStatus] === "Paid" ? "Paid" : "Due") : "Not required" });
         setStage(fee > 0 && r[P.feeStatus] !== "Paid" ? "Awaiting Payment" : "Approved");
-        save({ kind: "stage", title: "Application approved", detail: `${o.item} · ${o.qty}\nValid ${c.fmtDay(o.from)} – ${c.fmtDay(o.to)}${fee ? `\nFee ${c.fmtR(fee)}` : ""}${o.by ? `\nBy ${o.by}` : ""}` });
+        save({ kind: "stage", title: "Application approved", detail: `${o.item} · ${o.qty}\nValid ${c.fmtDay(o.from)} – ${c.fmtDay(o.to)}${fee ? `\nFee ${c.fmtR(fee)}` : ""}${o.by ? `\nBy ${o.by}` : ""}` },
+          shownStage(r) === "Awaiting Payment" ? "payment" : "approved");
       }, "Approve");
     },
     reject: () => c.openModal("Reject the application", [
       { key: "why", label: "Reason (the applicant sees this when they track the application)", type: "textarea", value: "", required: true },
-      { key: "by", label: "Decided by", type: "text", value: r[P.decidedBy] || "EXCO / Land Committee" },
-    ], (o) => { setStage("Rejected"); r[P.decision] = o.why; r[P.decidedBy] = o.by; r[P.decidedOn] = todayIso(); if (r[P.feeStatus] === "Due") r[P.feeStatus] = "Not required"; save({ kind: "stage", title: "Application rejected", detail: o.why }); }, "Reject"),
+      { key: "by", label: "Decided by", type: "text", value: r[P.decidedBy] || (SETTINGS && SETTINGS.approver) || "EXCO / Land Committee" },
+    ], (o) => { setStage("Rejected"); r[P.decision] = o.why; r[P.decidedBy] = o.by; r[P.decidedOn] = todayIso(); if (r[P.feeStatus] === "Due") r[P.feeStatus] = "Not required"; save({ kind: "stage", title: "Application rejected", detail: o.why }, "rejected"); }, "Reject"),
     withdraw: () => c.confirmModal("Mark this application as withdrawn by the applicant?", () => { setStage("Withdrawn"); if (r[P.feeStatus] === "Due") r[P.feeStatus] = "Not required"; save({ kind: "stage", title: "Application withdrawn" }); }),
     pay: () => c.openModal("Record payment", [
       { key: "amt", label: "Amount received (R)", type: "number", value: r[P.fee] || 0, required: true },
@@ -445,9 +461,27 @@ function openCase(c, r, rerender) {
       r[P.issuedOn] = todayIso(); setStage("Issued");
       if (!r[P.conditions]) r[P.conditions] = t.conditions || "";
       c.commit("permits").then(() => log({ kind: "issued", title: `Permit ${r[P.no]} issued`, detail: `Valid ${fmtRange(c, r)}` })).then(() => {
-        c.toast(`Permit ${r[P.no]} issued — print the certificate or send it to the holder.`); reopen();
+        c.toast(`Permit ${r[P.no]} issued.`); reopen(); notifyApplicant(c, r, "issued", reopen);
       });
     },
+    ack: () => notifyApplicant(c, r, "received", reopen),
+    recommend: () => {
+      const done = CHECKS.filter(([k]) => r._screen && r._screen.items && r._screen.items[k]).length;
+      c.openModal("Recommend to the committee", [
+        { key: "info", label: "", type: "info", value: done === CHECKS.length ? "Screening is complete." : `Screening: ${done} of ${CHECKS.length} checks ticked — tick and save the screening first if you can.` },
+        { key: "dec", label: "Recommendation", type: "select", options: ["Approve", "Approve with changes", "Reject"], value: "Approve" },
+        { key: "notes", label: "Reasons, and any changes or conditions you suggest", type: "textarea", value: "" },
+        { key: "by", label: "Recommended by", type: "text", value: c.myName() || "" },
+      ], (o) => {
+        const sc = { ...(r._screen || {}), rec: { decision: o.dec, notes: o.notes.trim(), by: o.by.trim(), at: new Date().toISOString() } };
+        const go = () => { r._screen = sc; setStage("Awaiting Decision"); save({ kind: "stage", title: `Recommended: ${o.dec}`, detail: [o.notes.trim(), o.by.trim() && "By " + o.by.trim()].filter(Boolean).join("\n") }); };
+        (r._id ? c.repo.savePermitScreening(r._id, sc) : Promise.resolve()).then(go).catch((err) => c.toast("Couldn't save: " + (err.message || err), true));
+      }, "Send for decision");
+    },
+    back: () => c.openModal("Send back to screening", [{ key: "why", label: "What still needs checking?", type: "textarea", value: "", required: true }],
+      (o) => { setStage("Under Review"); save({ kind: "stage", title: "Sent back to screening", detail: o.why }); }, "Send back"),
+    send: () => notifyApplicant(c, r, "issued", reopen),
+    digital: () => ensureMeta(c, r).then(() => { const u = digitalUrl(r); if (u) window.open(u, "_blank", "noopener"); else c.toast("Save the permit first.", true); }),
     cert: () => certificate(c, r, true),
     word: () => certificate(c, r, false),
     return: () => c.openModal("Harvest return / use report", [
@@ -467,10 +501,10 @@ function openCase(c, r, rerender) {
       save({ kind: "violation", title: `Violation — ${o.action}`, detail: `${c.fmtDay(o.date)}\n${o.what}` });
     }, "Save"),
     suspend: () => c.openModal("Suspend the permit", [{ key: "why", label: "Reason (the holder sees this)", type: "textarea", value: "", required: true }],
-      (o) => { setStage("Suspended"); r[P.decision] = o.why; save({ kind: "stage", title: "Permit suspended", detail: o.why }); }, "Suspend"),
+      (o) => { setStage("Suspended"); r[P.decision] = o.why; save({ kind: "stage", title: "Permit suspended", detail: o.why }, "suspended"); }, "Suspend"),
     reinstate: () => { setStage("Issued"); r[P.decision] = ""; save({ kind: "stage", title: "Permit reinstated" }); },
     revoke: () => c.openModal("Revoke the permit", [{ key: "why", label: "Reason (the holder sees this)", type: "textarea", value: "", required: true }],
-      (o) => { setStage("Revoked"); r[P.decision] = o.why; save({ kind: "stage", title: "Permit revoked", detail: o.why }); }, "Revoke"),
+      (o) => { setStage("Revoked"); r[P.decision] = o.why; save({ kind: "stage", title: "Permit revoked", detail: o.why }, "revoked"); }, "Revoke"),
     renew: () => {
       const p = blankRow();
       [P.type, P.appName, P.appType, P.phone, P.email, P.company, P.memberRef, P.site, P.location, P.item, P.qty, P.purpose, P.method, P.transport, P.buyer].forEach((k) => (p[k] = r[k]));
@@ -478,6 +512,8 @@ function openCase(c, r, rerender) {
       close(); newApplication(c, rerender, p);
     },
     wa: () => {
+      const st0 = shownStage(r), kind = { "More Info Needed": "info", "Awaiting Payment": "payment", Approved: "approved", Rejected: "rejected", Issued: "issued", Suspended: "suspended", Revoked: "revoked", "Application Received": "received" }[st0];
+      if (kind) { notifyApplicant(c, r, kind, reopen); return; }
       const n = c.waNumber(r[P.phone]); const cpa = c.DATA.cpa.name || "the CPA";
       const s = shownStage(r), first = String(r[P.appName] || "").split(/\s+/)[0];
       const why = r[P.decision] ? `\n\n${r[P.decision]}` : "";
@@ -549,11 +585,13 @@ function certificateBody(c, r) {
       legislation); the holder remains responsible for obtaining those.</li>
     <li>This permit is personal, may not be transferred, and must be shown on request. ${cpa} may suspend or revoke it for any breach of its conditions.</li>
   </ol>
+  ${digitalUrl(r) && c.qrSvg ? (() => { let q = ""; try { q = c.qrSvg(digitalUrl(r), { dark: "#111", light: "#fff", quiet: 1 }); } catch (err) {} return q ? `<table style="margin-top:12pt;border:0;"><tr><td style="width:30mm;border:0;padding:0;">${q.replace("<svg ", '<svg width="104" height="104" ')}</td><td style="border:0;font-size:9.5pt;">Scan to check that this permit is genuine and valid today, or open:<br><span style="font-family:monospace;font-size:8pt;word-break:break-all;">${e(digitalUrl(r))}</span></td></tr></table>` : ""; })() : ""}
   <table class="sig" style="margin-top:16pt;"><tr><th>Signature</th><th>Name</th><th>Capacity</th><th>Date issued</th></tr>
     <tr><td>${c.sigImg("chair")}&nbsp;</td><td>${e(c.chairName())}&nbsp;</td><td>Chairperson${r[P.decidedBy] ? ` — ${e(r[P.decidedBy])}` : ""}</td><td>${e(c.fmtDay(r[P.issuedOn] || todayIso()))}</td></tr></table>
 </div>`;
 }
-function certificate(c, r, print) {
+function certificate(c, r, print, metaTried) {
+  if (!r._vt && r._id && !metaTried) { ensureMeta(c, r).then(() => certificate(c, r, print, true)); return; }
   const body = certificateBody(c, r), title = `${r[P.type] || "Permit"} ${r[P.no] || ""}`.trim();
   if (print) { c.printHtmlDoc(title, body); return; }
   c.downloadFile(`${title.replace(/[^\w\- ]+/g, "_")}.doc`, c.permitDocShell(title, c.DATA.cpa.name || "", body, ""), "application/msword");
@@ -667,4 +705,261 @@ function openTypes(c, rerender) {
     scrim.querySelectorAll("[data-te]").forEach((b) => (b.onclick = () => edit(list[+b.dataset.te])));
     const add = scrim.querySelector("#te-add"); if (add) add.onclick = () => edit(null);
   });
+}
+
+/* ============================================================ the application flow ===
+   What happens after an application arrives — one map, one board:
+     1 Received ─ 2 Screening ─ 3 Site inspection* ─ 4 Decision ─ 5 Payment* ─ 6 Issue ─ 7 Send to holder
+   (* only when the permit type needs an inspection / carries a fee). "More info needed" loops back into
+   screening; Rejected / Withdrawn leave the flow. Each column has a target number of days; a card that has
+   been in its stage longer shows as overdue. After every step that matters to the applicant, staff are offered
+   a ready-written message (WhatsApp Business, WhatsApp chat, e-mail); members with portal notifications on are
+   told automatically. Issued permits go to the holder as a digital permit (permit.html#v=…) whose QR code
+   anyone can scan on site to check it is valid today. */
+const FLOW = [
+  { key: "new", label: "Received", hint: "Log & acknowledge", stages: ["Application Received"], target: 3 },
+  { key: "screen", label: "Screening", hint: "Checklist · ask for missing info", stages: ["Under Review", "More Info Needed"], target: 7 },
+  { key: "inspect", label: "Site inspection", hint: "When the type needs it", stages: ["Site Inspection"], target: 14 },
+  { key: "decide", label: "Decision", hint: "Recommendation → committee decides", stages: ["Awaiting Decision"], target: 14 },
+  { key: "pay", label: "Payment", hint: "Approval letter · fee paid or waived", stages: ["Awaiting Payment"], target: 30 },
+  { key: "issue", label: "Issue", hint: "Permit no. + certificate", stages: ["Approved"], target: 2 },
+  { key: "send", label: "Send to holder", hint: "Digital permit by WhatsApp / e-mail", test: (r) => shownStage(r) === "Issued" && !r._sentAt, target: 2 },
+];
+const inFlowCol = (f, r) => (f.test ? f.test(r) : f.stages.includes(shownStage(r)));
+const daysInStage = (r) => { const t = Date.parse(r._stageAt || r[P.submittedAt] || ""); return isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 86400000)); };
+export const digitalUrl = (r) => (r && r._vt ? new URL("permit.html", location.href.replace(/[#?].*$/, "")).href + "#v=" + r._vt : "");
+let SETTINGS = null, WA = null;
+async function ensureSettings(c) {
+  if (!SETTINGS) { try { SETTINGS = await c.repo.getPermitSettings(c.orgId); } catch (e) { SETTINGS = { payment_instructions: "", approver: "EXCO / Land Committee" }; } }
+  return SETTINGS;
+}
+async function waStatus(c) {
+  if (!WA) { try { WA = await c.repo.whatsappStatus(c.orgId); } catch (e) { WA = { connected: false }; } }
+  return WA;
+}
+async function ensureMeta(c, r) {
+  if (r._vt || !r._id) return r;
+  try { const m = await c.repo.getPermitMeta(r._id); if (m) c.repo.permitMeta(r, m); } catch (e) {}
+  return r;
+}
+
+function renderFlow(host, c, rerender) {
+  const all = issuedRows(c), e = c.esc;
+  const cols = FLOW.filter((f) => f.key !== "inspect" || all.some((r) => inFlowCol(f, r)) || (TYPES || []).some((t) => t.active && t.requires_inspection));
+  const recentClosed = all.filter((r) => ["Rejected", "Withdrawn"].includes(shownStage(r)) && daysInStage(r) <= 30).length;
+  const issued30 = all.filter((r) => ["Issued", "Expired", "Suspended", "Revoked"].includes(shownStage(r)) && String(r[P.issuedOn]) >= addDays(todayIso(), -30)).length;
+  const ready = all.filter((r) => inFlowCol(FLOW[6], r));
+  const card = (r, f) => {
+    const d = daysInStage(r), late = d > f.target, st = shownStage(r);
+    const sub = st === "More Info Needed" ? "Waiting for the applicant" : st === "Awaiting Payment" ? `${c.fmtR(r[P.fee])} due` : f.key === "send" ? `Permit ${r[P.no]}` : st === "Awaiting Decision" && r._screen && r._screen.rec ? `Recommended: ${r._screen.rec.decision}` : "";
+    return `<button type="button" class="pf-card" data-pf-open="${e(r._id || "")}" ${r._id ? "" : "disabled"}>
+      <span class="pf-top"><span class="mono">${e(r[P.appRef] || refOf(r))}</span><span class="pf-days${late ? " late" : ""}" title="Days in this stage (target ${f.target})">${d}d</span></span>
+      <b>${e(holderOf(r))}</b><span class="hint">${e(r[P.type] || "")}${r[P.qty] ? " · " + e(r[P.qty]) : ""}</span>${sub ? `<span class="pf-sub">${e(sub)}</span>` : ""}</button>`;
+  };
+  host.innerHTML = `<style>
+    .pf-map{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px;}
+    .pf-step{flex:1 1 120px;min-width:110px;position:relative;padding:10px 12px 10px 16px;background:var(--surface-2);border-radius:8px;cursor:pointer;border:1.5px solid transparent;text-align:left;font:inherit;color:inherit;}
+    .pf-step:hover{border-color:var(--border);} .pf-step b{display:block;font-size:22px;line-height:1.1;} .pf-step .n{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-muted);}
+    .pf-step .h{font-size:11.5px;color:var(--ink-muted);display:block;margin-top:2px;} .pf-step.hot{background:color-mix(in srgb,var(--status-warning) 14%,var(--surface-2));}
+    .pf-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(168px,1fr);gap:10px;overflow-x:auto;padding-bottom:6px;margin-top:14px;}
+    .pf-col{background:var(--surface-2);border-radius:10px;padding:10px;min-height:120px;display:flex;flex-direction:column;gap:8px;}
+    .pf-col h4{margin:0;font-size:13px;display:flex;justify-content:space-between;gap:6px;align-items:center;}
+    .pf-card{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit;color:inherit;}
+    .pf-card:hover{border-color:var(--brand,#1F3864);} .pf-top{display:flex;justify-content:space-between;font-size:12px;}
+    .pf-days{font-size:11px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--surface-2);} .pf-days.late{background:var(--status-critical);color:#fff;}
+    .pf-sub{font-size:12px;color:var(--status-warning);font-weight:600;}
+  </style>
+  <div class="card">
+    <div class="card-head"><div><h3>Application flow</h3><span class="hint">What happens to every application until the permit is in the holder's hands. Click a step to jump to it; open a card for its case file.</span></div>
+      ${c.CAN_EDIT ? `<div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn primary" data-pf-new>+ New application</button><button type="button" class="btn" data-pf-link>Online application link</button><button type="button" class="btn" data-pf-set>Approval &amp; payment settings</button></div>` : ""}</div>
+    <div class="pf-map" role="list">${cols.map((f, i) => { const n = all.filter((r) => inFlowCol(f, r)).length, late = all.filter((r) => inFlowCol(f, r) && daysInStage(r) > f.target).length;
+      return `<button type="button" role="listitem" class="pf-step${n ? " hot" : ""}" data-pf-jump="${f.key}"><span class="n">${i + 1} · ${e(f.label)}</span><b>${n}</b><span class="h">${e(f.hint)}${late ? ` · <span style="color:var(--status-critical);font-weight:700;">${late} overdue</span>` : ""}</span></button>`; }).join("")}</div>
+    <p class="hint" style="margin:8px 0 0;">Last 30 days: ${issued30} issued · ${recentClosed} rejected or withdrawn. After issue the permit is monitored in <b>Permits we issue</b> (harvest returns, inspections, violations, renewals).</p>
+  </div>
+  <div class="pf-board">${cols.map((f) => { const rows = all.filter((r) => inFlowCol(f, r)).sort((a, b) => daysInStage(b) - daysInStage(a));
+    return `<section class="pf-col" id="pf-col-${f.key}"><h4><span>${e(f.label)}</span><span class="pill neutral">${rows.length}</span></h4>
+      <span class="hint" style="font-size:11.5px;margin-top:-4px;">Target: ${f.target} day${f.target === 1 ? "" : "s"}</span>
+      ${f.key === "send" && rows.length && c.CAN_EDIT ? `<button type="button" class="btn small primary" data-pf-sendall>Send all ${rows.length} to holders</button>` : ""}
+      ${rows.map((r) => card(r, f)).join("") || `<span class="hint">Nothing here.</span>`}</section>`; }).join("")}</div>`;
+  const q = (s) => host.querySelector(s);
+  host.querySelectorAll("[data-pf-open]").forEach((b) => (b.onclick = () => { const r = all.find((x) => x._id === b.dataset.pfOpen); if (r) openCase(c, r, rerender); }));
+  host.querySelectorAll("[data-pf-jump]").forEach((b) => (b.onclick = () => { const col = q("#pf-col-" + b.dataset.pfJump); if (col) { col.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" }); col.style.outline = "2px solid var(--brand,#1F3864)"; setTimeout(() => (col.style.outline = ""), 1200); } }));
+  if (q("[data-pf-new]")) q("[data-pf-new]").onclick = () => newApplication(c, rerender);
+  if (q("[data-pf-link]")) q("[data-pf-link]").onclick = () => openApplyLink(c);
+  if (q("[data-pf-set]")) q("[data-pf-set]").onclick = () => settingsModal(c);
+  if (q("[data-pf-sendall]")) q("[data-pf-sendall]").onclick = () => sendAll(c, ready, rerender);
+}
+
+function settingsModal(c) {
+  ensureSettings(c).then((s) => c.openModal("Approval & payment settings", [
+    { key: "info", label: "", type: "info", value: "Used in the approval message to successful applicants and on the approval form." },
+    { key: "approver", label: "Who decides on applications (default on the approval form)", type: "text", value: s.approver || "EXCO / Land Committee" },
+    { key: "pay", label: "How to pay the permit fee (bank details, reference to use, where to pay cash)", type: "textarea", value: s.payment_instructions || "" },
+  ], (o) => {
+    const patch = { approver: o.approver.trim() || "EXCO / Land Committee", payment_instructions: o.pay.trim() };
+    c.repo.savePermitSettings(c.orgId, patch).then(() => { SETTINGS = { ...s, ...patch }; c.toast("Settings saved."); }).catch((err) => c.toast("Couldn't save: " + (err.message || err), true));
+  }, "Save"));
+}
+
+/* ---- screening: automatic facts + the reviewer's checklist (saved in permits.screening) ---- */
+const CHECKS = [
+  ["identity", "Applicant's identity confirmed (ID seen or copy on file)"],
+  ["site", "The site is CPA land and the activity is allowed there"],
+  ["amount", "The quantity is sustainable and within the CPA's limits"],
+  ["method", "Method, timing and transport are acceptable"],
+  ["standing", "No unpaid fines, violations or disputes with the applicant"],
+  ["statutory", "Government licence checked where the law needs one (e.g. forestry, water, mining)"],
+];
+function screeningFacts(c, r) {
+  const facts = [], d9 = (s) => String(s || "").replace(/\D/g, "").slice(-9);
+  if (r[P.memberRef]) {
+    const m = (c.DATA.beneficiaryCentre && c.DATA.beneficiaryCentre.register || []).find((b) => String(b[0] || "").toUpperCase() === String(r[P.memberRef]).toUpperCase());
+    facts.push(m ? [m[9] === "Verified" ? "good" : "warning", `Member ${r[P.memberRef]} is on the register: ${m[1]} — ${m[9] || "Pending"}${m[8] && m[8] !== "Active" ? `, ${m[8]}` : ""}`]
+      : ["critical", `Member number ${r[P.memberRef]} is not on the register`]);
+  } else if (r[P.appType] === "CPA member") facts.push(["warning", "Says they are a CPA member but gave no member number"]);
+  const mine = issuedRows(c).filter((x) => x !== r && ((d9(r[P.phone]) && d9(x[P.phone]) === d9(r[P.phone])) || (r[P.memberRef] && x[P.memberRef] === r[P.memberRef])));
+  const bad = mine.filter((x) => ["Revoked", "Suspended"].includes(shownStage(x)));
+  if (mine.length) facts.push([bad.length ? "critical" : "neutral", `${mine.length} earlier application${mine.length > 1 ? "s" : ""} by this applicant${bad.length ? ` — ${bad.length} suspended or revoked` : ""}`]);
+  else facts.push(["neutral", "First application by this applicant"]);
+  const site = String(r[P.site] || "").trim().toLowerCase();
+  const overlap = site ? issuedRows(c).filter((x) => x !== r && x[P.type] === r[P.type] && String(x[P.site] || "").trim().toLowerCase() === site && ["Issued", ...OPEN_STAGES].includes(shownStage(x))) : [];
+  if (overlap.length) facts.push(["warning", `${overlap.length} other open or active ${r[P.type] || "permit"}${overlap.length > 1 ? "s" : ""} on the same site (${overlap.map((x) => refOf(x)).join(", ")})`]);
+  const t = typeOf(r);
+  if (t.requires_inspection) facts.push([r[P.inspDate] ? "good" : "warning", r[P.inspDate] ? `Site inspected ${c.fmtDay(r[P.inspDate])}` : "This permit type needs a site inspection before a decision"]);
+  if (+t.fee > 0 || +t.fee_per_unit > 0) facts.push(["neutral", `Standard fee for this request: ${c.fmtR(feeFor(t, r[P.qty]))} (${feeRule(c, t)})`]);
+  return facts;
+}
+function screeningPanel(c, r, host, onChange) {
+  const e = c.esc, sc = r._screen || {}, items = sc.items || {}, st = shownStage(r);
+  const editable = c.CAN_EDIT && ["Application Received", "Under Review", "Site Inspection", "More Info Needed"].includes(st);
+  const done = CHECKS.filter(([k]) => items[k]).length;
+  const tone = { good: "var(--status-good)", warning: "var(--status-warning)", critical: "var(--status-critical)", neutral: "var(--ink-muted)" };
+  host.innerHTML = `<div style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:0 0 14px;">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><h4 style="margin:0;font-size:13px;">Screening ${c.pill(`${done} of ${CHECKS.length}`, done === CHECKS.length ? "good" : "warning")}</h4>
+      ${sc.by ? `<span class="hint">Last saved by ${e(sc.by)}${sc.at ? " · " + e(c.fmtDay(String(sc.at).slice(0, 10))) : ""}</span>` : ""}</div>
+    <ul style="list-style:none;padding:0;margin:8px 0;font-size:13px;" id="sc-facts">${screeningFacts(c, r).map(([t, txt]) => `<li style="display:flex;gap:8px;padding:2px 0;"><span aria-hidden="true" style="color:${tone[t]};font-weight:700;">●</span>${e(txt)}</li>`).join("")}
+      <li style="display:flex;gap:8px;padding:2px 0;" id="sc-docs"><span aria-hidden="true" style="color:var(--ink-muted);font-weight:700;">●</span><span class="hint">Checking attachments…</span></li></ul>
+    <div style="display:grid;gap:4px;">${CHECKS.map(([k, label]) => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;"><input type="checkbox" data-sc="${k}"${items[k] ? " checked" : ""}${editable ? "" : " disabled"}> ${e(label)}</label>`).join("")}</div>
+    <textarea id="sc-notes" rows="2" placeholder="Screening notes (who you spoke to, what was checked)…" style="width:100%;margin-top:8px;"${editable ? "" : " disabled"}>${e(sc.notes || "")}</textarea>
+    ${editable ? `<div style="margin-top:6px;"><button type="button" class="btn small" id="sc-save">Save screening</button> <span class="hint" id="sc-msg"></span></div>` : ""}
+    ${sc.rec ? `<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);font-size:13px;"><b>Recommendation: ${e(sc.rec.decision)}</b>${sc.rec.by ? ` — ${e(sc.rec.by)}` : ""}${sc.rec.at ? ` · ${e(c.fmtDay(String(sc.rec.at).slice(0, 10)))}` : ""}${sc.rec.notes ? `<div class="hint" style="white-space:pre-line;">${e(sc.rec.notes)}</div>` : ""}</div>` : ""}
+  </div>`;
+  if (r._id) c.repo.countPermitDocs(r._id).then((n) => { const li = host.querySelector("#sc-docs"); if (li) li.innerHTML = `<span aria-hidden="true" style="color:${n ? tone.good : tone.warning};font-weight:700;">●</span>${n ? `${n} document${n > 1 ? "s" : ""} attached` : "No documents attached (ID copy, site map …)"}`; }).catch(() => {});
+  const sv = host.querySelector("#sc-save");
+  if (sv) sv.onclick = () => {
+    const next = { ...sc, items: {}, notes: host.querySelector("#sc-notes").value.trim(), at: new Date().toISOString(), by: c.myName() || sc.by || "" };
+    host.querySelectorAll("[data-sc]").forEach((x) => { if (x.checked) next.items[x.dataset.sc] = true; });
+    sv.disabled = true;
+    c.repo.savePermitScreening(r._id, next).then(() => {
+      r._screen = next; const n = Object.keys(next.items).length;
+      c.repo.addPermitEvent(c.orgId, r._id, { kind: "screening", title: `Screening saved — ${n} of ${CHECKS.length} checks`, detail: next.notes }).catch(() => {});
+      if (onChange) onChange(); else { sv.disabled = false; host.querySelector("#sc-msg").textContent = "Saved."; }
+    }).catch((err) => { sv.disabled = false; host.querySelector("#sc-msg").textContent = "Couldn't save: " + (err.message || err); });
+  };
+}
+
+/* ---- messages to the applicant ---- */
+function messageFor(c, r, kind, settings) {
+  const cpa = c.DATA.cpa.name || "the CPA", first = String(r[P.appName] || "").trim().split(/\s+/)[0] || "there";
+  const ref = r[P.appRef] || refOf(r), type = r[P.type] || "permit", why = r[P.decision] ? `\n\n${r[P.decision]}` : "";
+  const track = applyUrl(c) + "&track";
+  switch (kind) {
+    case "received": return `Hello ${first}, ${cpa} has received your ${type} application. Your reference is ${ref}. You can track it here: ${track}`;
+    case "info": return `Hello ${first}, ${cpa} needs more information about your ${type} application ${ref}:${why}\n\nPlease reply to this message or bring it to the CPA office.`;
+    case "approved": return `Good news, ${first}! Your ${type} application ${ref} has been approved by ${cpa}. Your permit will be issued shortly — please do not start before you receive it.`;
+    case "payment": return `Good news, ${first}! Your ${type} application ${ref} has been approved by ${cpa}.\n\nPermit fee: ${c.fmtR(r[P.fee])}.${settings && settings.payment_instructions ? `\nHow to pay: ${settings.payment_instructions}` : ""}\nPlease quote ${ref} and send us your proof of payment. Your permit is issued as soon as the payment is received. Do not start before you receive your permit.`;
+    case "rejected": return `Hello ${first}, we are sorry — your ${type} application ${ref} was not approved by ${cpa}.${why}\n\nYou are welcome to contact the CPA office about it.`;
+    case "issued": return `Hello ${first}, your ${type} permit ${r[P.no]} from ${cpa} has been issued.\nValid: ${fmtRange(c, r)}\nAuthorised: ${[r[P.item], r[P.qty]].filter(Boolean).join(" — ")}\n\nYour permit (keep this link — show it on site; anyone checking can scan its QR code): ${digitalUrl(r)}\n\nPlease keep to the conditions on the permit.`;
+    case "suspended": case "revoked": return `Hello ${first}, your ${type} permit ${r[P.no]} has been ${kind} by ${cpa}.${why}\n\nPlease stop all work under this permit and contact the CPA office.`;
+    default: return `Hello ${first}, an update on your ${type} application ${ref} from ${cpa}: ${shownStage(r)}. Track it here: ${track}`;
+  }
+}
+const KIND_TITLE = { received: "Acknowledge the application", info: "Ask the applicant for more information", approved: "Tell the applicant it was approved",
+  payment: "Send the approval and payment details", rejected: "Tell the applicant the decision", issued: "Send the permit to the holder", suspended: "Tell the holder", revoked: "Tell the holder" };
+
+async function notifyApplicant(c, r, kind, after) {
+  const settings = await ensureSettings(c), wa = await waStatus(c);
+  if (kind === "issued") await ensureMeta(c, r);
+  const e = c.esc, phone = c.waNumber(r[P.phone]), text = messageFor(c, r, kind, settings);
+  const { scrim, close } = c.govModal(KIND_TITLE[kind] || "Message the applicant", `
+    <p class="hint" style="margin:0 0 8px;">To <b>${e(holderOf(r))}</b>${r[P.phone] ? ` · ${e(r[P.phone])}` : ""}${r[P.email] ? ` · ${e(r[P.email])}` : ""}. Edit the message if you like, then choose how to send it.</p>
+    <textarea id="nt-msg" rows="9" style="width:100%;">${e(text)}</textarea>
+    ${kind === "issued" && digitalUrl(r) ? `<div class="hint" style="margin-top:6px;">Digital permit: <a href="${e(digitalUrl(r))}" target="_blank" rel="noopener">open it</a> — the holder can show it on their phone; its QR code checks validity on site.</div>` : ""}
+    ${r[P.memberRef] ? `<p class="hint" style="margin:6px 0 0;">Member ${e(r[P.memberRef])}: if they turned on member-portal notifications, their phone was told automatically.</p>` : ""}
+    <div id="nt-out" class="hint" style="margin-top:8px;"></div>`,
+    `<button class="btn" data-act="close" type="button">Not now</button>
+     ${phone && wa.connected ? `<button class="btn primary" type="button" id="nt-api">Send by WhatsApp Business</button>` : ""}
+     ${phone ? `<button class="btn${wa.connected ? "" : " primary"}" type="button" id="nt-wa" style="${wa.connected ? "" : "background:#25d366;border-color:#25d366;color:#06361a;"}">Open WhatsApp chat</button>` : ""}
+     ${kind === "issued" && r[P.email] ? `<button class="btn" type="button" id="nt-mail">E-mail the permit</button>` : ""}
+     <button class="btn" type="button" id="nt-copy">Copy</button>`, 640);
+  const $ = (s) => scrim.querySelector(s), out = $("#nt-out"), msg = () => $("#nt-msg").value.trim();
+  const finish = async (via) => {
+    if (r._id) await c.repo.addPermitEvent(c.orgId, r._id, { kind: "message", title: `${KIND_TITLE[kind] || "Message"} — ${via}`, detail: msg() }).catch(() => {});
+    if (kind === "issued" && r._id) { try { r._sentAt = await c.repo.markPermitSent(r._id, via); r._sentVia = via; } catch (err) {} }
+    close(); if (after) after();
+  };
+  const api = $("#nt-api");
+  if (api) api.onclick = async () => {
+    api.disabled = true; out.textContent = "Sending…";
+    try {
+      const res = await c.repo.whatsappSend({ org_id: c.orgId, mode: "template", body: msg(), recipients: [{ name: r[P.appName] || "", phone }] });
+      if (res.sent) { c.toast("Sent by WhatsApp."); finish("WhatsApp Business"); }
+      else { api.disabled = false; out.textContent = "Not sent: " + (((res.results || [])[0] || {}).error || "unknown error") + " — try the WhatsApp chat instead."; }
+    } catch (err) { api.disabled = false; out.textContent = "Not sent: " + (err.message || err); }
+  };
+  const wab = $("#nt-wa");
+  if (wab) wab.onclick = () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg())}`, "_blank", "noopener"); finish("WhatsApp chat"); };
+  const mail = $("#nt-mail");
+  if (mail) mail.onclick = () => { mail.disabled = true; c.emailCertificate(r, certificateBody(c, r)).then(() => finish("e-mail")).catch(() => { mail.disabled = false; }); };
+  $("#nt-copy").onclick = async () => { try { await navigator.clipboard.writeText(msg()); c.toast("Message copied."); } catch (err) { $("#nt-msg").select(); } };
+}
+
+/* ---- send every issued-but-not-yet-sent permit to its holder ---- */
+async function sendAll(c, rows, rerender) {
+  const wa = await waStatus(c), e = c.esc;
+  await Promise.all(rows.map((r) => ensureMeta(c, r)));
+  const withPhone = rows.filter((r) => c.waNumber(r[P.phone])), noPhone = rows.filter((r) => !c.waNumber(r[P.phone]));
+  let i = 0, sent = 0;
+  const { scrim, close } = c.govModal(`Send ${rows.length} permit${rows.length > 1 ? "s" : ""} to their holders`, `<div id="sa"></div>`, `<button class="btn" data-act="close" type="button">Done</button>`, 620);
+  const box = scrim.querySelector("#sa");
+  const mark = async (r, via, text) => {
+    try { r._sentAt = await c.repo.markPermitSent(r._id, via); r._sentVia = via; } catch (err) {}
+    c.repo.addPermitEvent(c.orgId, r._id, { kind: "message", title: `Permit sent to holder — ${via}`, detail: text }).catch(() => {});
+    sent++;
+  };
+  const tail = () => `${noPhone.length ? `<p class="hint" style="margin-top:10px;"><b>${noPhone.length} without a cell number:</b> ${noPhone.map((r) => e(`${r[P.no]} ${holderOf(r)}`)).join(", ")} — print their certificates or e-mail them from the case file.</p>` : ""}`;
+  if (!withPhone.length) { box.innerHTML = `<p>None of these holders has a cell number on file.</p>${tail()}`; return; }
+  if (wa.connected) {
+    box.innerHTML = `<p style="margin:0 0 8px;">Each holder gets their own message with a link to their digital permit, from your WhatsApp Business number.</p>
+      <ul class="hint" style="margin:0 0 8px;padding-left:18px;">${withPhone.map((r) => `<li>${e(r[P.no])} — ${e(holderOf(r))} (${e(r[P.phone])})</li>`).join("")}</ul>
+      <button type="button" class="btn primary" id="sa-go">Send ${withPhone.length} by WhatsApp Business</button><div id="sa-prog" class="hint" style="margin-top:8px;"></div>${tail()}`;
+    box.querySelector("#sa-go").onclick = async (ev) => {
+      ev.target.disabled = true; const prog = box.querySelector("#sa-prog"); const errs = [];
+      for (const r of withPhone) {
+        const text = messageFor(c, r, "issued", SETTINGS);
+        try {
+          const res = await c.repo.whatsappSend({ org_id: c.orgId, mode: "template", body: text, recipients: [{ name: r[P.appName] || "", phone: c.waNumber(r[P.phone]) }] });
+          if (res.sent) await mark(r, "WhatsApp Business", text); else errs.push(`${r[P.no]}: ${((res.results || [])[0] || {}).error || "not sent"}`);
+        } catch (err) { errs.push(`${r[P.no]}: ${err.message || err}`); }
+        if (scrim.isConnected) prog.textContent = `${sent} sent${errs.length ? `, ${errs.length} not sent` : ""}…`;
+      }
+      if (scrim.isConnected) prog.innerHTML = `<b>Done.</b> ${sent} sent.${errs.length ? `<div>${errs.map(e).join("<br>")}</div>` : ""}`;
+      rerender();
+    };
+    return;
+  }
+  const paint = () => {
+    if (i >= withPhone.length) { box.innerHTML = `<p><b>That was the last one.</b> ${sent} of ${withPhone.length} chats opened.</p>${tail()}`; rerender(); return; }
+    const r = withPhone[i], text = messageFor(c, r, "issued", SETTINGS);
+    box.innerHTML = `<div class="hint">${i + 1} of ${withPhone.length} · ${sent} sent</div><h4 style="margin:6px 0 2px;">${e(r[P.no])} — ${e(holderOf(r))}</h4>
+      <div class="hint mono" style="margin-bottom:6px;">${e(r[P.phone])}</div><textarea id="sa-msg" rows="8" style="width:100%;">${e(text)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" class="btn primary" id="sa-open" style="background:#25d366;border-color:#25d366;color:#06361a;">Open WhatsApp &amp; next</button><button type="button" class="btn" id="sa-skip">Skip</button></div>${tail()}`;
+    box.querySelector("#sa-open").onclick = async () => {
+      const t = box.querySelector("#sa-msg").value.trim();
+      window.open(`https://wa.me/${c.waNumber(r[P.phone])}?text=${encodeURIComponent(t)}`, "_blank", "noopener");
+      await mark(r, "WhatsApp chat", t); i++; paint();
+    };
+    box.querySelector("#sa-skip").onclick = () => { i++; paint(); };
+  };
+  paint();
 }

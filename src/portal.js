@@ -182,7 +182,7 @@
       hdr.innerHTML = '<button type="button" class="linkbtn" id="hdr-refresh">Refresh</button>';
       document.getElementById("hdr-refresh").onclick = function () { load(true); };
       var first = keepTab ? tab : viewFromHash();
-      if (!keepTab) { try { history.replaceState({ pv: first }, "", portalLink + (first === "home" ? "" : "&t=" + first)); } catch (e) {} }
+      if (!keepTab) { try { history.replaceState({ pv: first, permit: curPermit }, "", portalLink + (first === "home" ? "" : "&t=" + first) + (first === "permit" ? "&pv=" + curPermit : "")); } catch (e) {} }
       show(first);
     }).catch(function () {
       if (D) { offline = true; show(tab); return; }
@@ -195,7 +195,8 @@
   /* ---- navigation: every tab and in-app screen is a history entry, so the phone's Back button (and the
      browser's) returns to the previous tab or screen. Nothing opens a new page or tab. ---- */
   var TABS = ["home", "news", "meetings", "services", "help"];
-  var SUBS = { docs: "services", permits: "services", family: "services" };   // in-app screens → the tab they belong to
+  var SUBS = { docs: "services", permits: "services", family: "services", permit: "services" };
+  var curPermit = ((/[#&]pv=([0-9a-f]{24})/.exec(location.hash) || [])[1] || "");   // in-app screens → the tab they belong to
   var pushed = 0;                                                               // entries this visit added (so Back stays inside the portal)
   function viewFromHash() {
     var m = /[#&]t=([a-z]+)/.exec(location.hash), v = m && m[1];
@@ -203,7 +204,7 @@
   }
   function go(v, arg) {
     if (v === tab && !arg && D) { window.scrollTo(0, 0); return; }
-    try { history.pushState({ pv: v }, "", portalLink + (v === "home" ? "" : "&t=" + v)); pushed++; } catch (e) {}
+    try { history.pushState({ pv: v, permit: curPermit }, "", portalLink + (v === "home" ? "" : "&t=" + v) + (v === "permit" ? "&pv=" + curPermit : "")); pushed++; } catch (e) {}
     if (!D) { if (v === "family") embedView("family"); else signIn(); return; }
     show(v, arg);
   }
@@ -215,6 +216,7 @@
   window.addEventListener("popstate", function (e) {
     if (pushed > 0) pushed--;
     var v = (e.state && e.state.pv) || viewFromHash();
+    if (e.state && e.state.permit) curPermit = e.state.permit;
     if (!D) { if (v === "family") embedView("family"); else if (org) signIn(); return; }
     show(v);
   });
@@ -226,7 +228,7 @@
   function newestNotice() { return (D.notices || []).reduce(function (a, n) { return n.created_at > a ? n.created_at : a; }, ""); }
   function show(t, arg) {
     if (TABS.indexOf(t) < 0 && !SUBS[t]) t = "home";
-    if (SUBS[t] && !(t === "docs" ? D.links && D.links.intake : true)) t = SUBS[t];
+    if (SUBS[t] && !(t === "docs" ? D.links && D.links.intake : t === "permit" ? /^[0-9a-f]{24}$/.test(curPermit) : true)) t = SUBS[t];
     tab = t;
     var active = SUBS[t] || t;
     Array.prototype.forEach.call(tabsEl.querySelectorAll("[data-tab]"), function (b) { if (b.dataset.tab === active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -274,6 +276,7 @@
       prefill: function () { return D ? { nm: D.profile.name, nt: D.profile.ref ? "Member number " + D.profile.ref : "" } : {}; } },
     permits: { label: "Services", title: "Permits", src: function () { return siteBase + "apply.html#o=" + org; },
       prefill: function () { return D ? { name: D.profile.name, mref: D.profile.ref } : {}; } },
+    permit: { label: "Services", title: "My permit", src: function () { return siteBase + "permit.html#v=" + curPermit; }, prefill: function () { return {}; } },
     family: { label: "Services", title: "Check a family member", src: function () { return siteBase + "status.html#o=" + org; }, prefill: function () { return {}; } },
   };
   var frame = null;
@@ -373,7 +376,8 @@
       (permits.length ? '<div class="card"><h2>My permits</h2>' + permits.map(function (x) {
         return '<div class="item"><div style="display:flex;justify-content:space-between;gap:8px;"><h3>' + esc(x.name) + '</h3><span class="status-pill">' + esc(x.stage || "") + "</span></div>" +
           '<div class="when">' + (x.ref ? esc(x.ref) + " · " : "") + (x.valid_to ? "Valid to " + esc(fmt(x.valid_to)) : x.submitted_at ? "Applied " + esc(fmt(x.submitted_at)) : "") +
-          (x.fee ? " · Fee R" + esc(Number(x.fee).toFixed(2)) + (x.fee_status ? " (" + esc(x.fee_status) + ")" : "") : "") + "</div></div>";
+          (x.fee ? " · Fee R" + esc(Number(x.fee).toFixed(2)) + (x.fee_status ? " (" + esc(x.fee_status) + ")" : "") : "") + "</div>" +
+          (x.v ? '<div class="row" style="margin-top:8px;"><button type="button" class="primary grow" data-permit="' + esc(x.v) + '">View my permit</button></div>' : "") + "</div>";
       }).join("") + "</div>" : "") +
       '<div class="card" id="req-card"><h2>Ask the office</h2><p class="muted">Your message goes straight to the ' + esc(D.cpa_name) + ' office. They will reply by WhatsApp or phone.</p>' +
       '<label for="rq-kind">What is it about?</label><select id="rq-kind">' + Object.keys(kinds).map(function (k) { return '<option value="' + esc(k) + '"' + (k === preKind ? " selected" : "") + ">" + esc(kinds[k]) + "</option>"; }).join("") + "</select>" +
@@ -385,6 +389,7 @@
           '<div class="body">' + esc(String(r.text).replace(/^\[Member portal\]\s*/, "")) + "</div></div>";
       }).join("") + "</div>" : "");
     var $ = function (id) { return document.getElementById(id); };
+    Array.prototype.forEach.call(root.querySelectorAll("[data-permit]"), function (b) { b.onclick = function () { curPermit = b.dataset.permit; go("permit"); }; });
     $("tile-req").onclick = function () { $("req-card").scrollIntoView({ behavior: "smooth" }); $("rq-text").focus(); };
     var hint = { contact: "Type your new cell number (and address if it changed).", correction: "Which detail is wrong, and what should it be?", signature: "We'll send a link to sign your membership card on your phone.", verification: "Tell us what you need help with." };
     var paintHint = function () { $("rq-text").placeholder = hint[$("rq-kind").value] || "Write your question or what needs to change…"; };

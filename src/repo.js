@@ -280,7 +280,7 @@ export async function loadOrg(orgId) {
       movable: (movable || []).map((r) => tagArr([r.asset_class, num(r.item_count), r.condition || "",
         r.category || "", r.asset_no || "", r.make || "", r.model || "", r.serial_no || "", r.location || "", r.custodian || "",
         r.purchase_date || "", r.cost == null ? "" : num(r.cost), r.supplier || "", r.warranty_until || "", r.status || "", r.notes || ""], r)),
-      permits: (permits || []).map((r) => tagArr(permitArr(r), r)),
+      permits: (permits || []).map((r) => permitMeta(tagArr(permitArr(r), r), r)),
       infrastructure: (infra || []).map((r) => tagArr(
         [r.name, r.itype, r.location || "", num(r.install_year), num(r.value), r.condition, r.status, r.notes || ""], r)),
       maintenance: (maint || []).map((r) => tagArr(
@@ -572,6 +572,46 @@ export function permitArr(r) {
     r.inspection_date || "", r.inspection_notes || "", r.inspector || "", r.renewal_of || "", r.location_detail || "",
     r.method_statement || "", r.transport || "", r.buyer || "", r.issuing_authority || "", r.responsible || ""];
 }
+/** Extra permit facts kept beside the positional row (not saved by reconcile; written by their own calls below):
+ *  _vt the private code of the digital permit (permit.html#v=…), _sentAt/_sentVia when the permit was sent to the
+ *  holder, _stageAt when the current stage began (set by a database trigger), _screen the screening checklist. */
+export function permitMeta(arr, r) {
+  arr._vt = r.verify_token || ""; arr._sentAt = r.holder_sent_at || ""; arr._sentVia = r.holder_sent_via || "";
+  arr._stageAt = r.stage_changed_at || r.submitted_at || ""; arr._screen = r.screening && typeof r.screening === "object" ? r.screening : {};
+  return arr;
+}
+export async function getPermitMeta(permitId) {
+  const { data, error } = await supabase.from("permits").select("verify_token, holder_sent_at, holder_sent_via, stage_changed_at, screening").eq("id", permitId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+export async function savePermitScreening(permitId, screening) {
+  const { error } = await supabase.from("permits").update({ screening }).eq("id", permitId);
+  if (error) throw error;
+}
+export async function markPermitSent(permitId, via) {
+  const at = new Date().toISOString();
+  const { error } = await supabase.from("permits").update({ holder_sent_at: at, holder_sent_via: via }).eq("id", permitId);
+  if (error) throw error;
+  return at;
+}
+export async function countPermitDocs(permitId) {
+  const { count, error } = await supabase.from("documents").select("id", { count: "exact", head: true }).eq("section", "permit-application").eq("ref_id", String(permitId));
+  if (error) throw error;
+  return count || 0;
+}
+export async function getPermitSettings(orgId) {
+  const { data } = await supabase.from("permit_settings").select("payment_instructions, approver").eq("org_id", orgId).maybeSingle();
+  return data || { payment_instructions: "", approver: "EXCO / Land Committee" };
+}
+export async function savePermitSettings(orgId, patch) {
+  const { error } = await supabase.from("permit_settings").upsert({ org_id: orgId, ...patch }, { onConflict: "org_id" });
+  if (error) throw error;
+}
+export async function whatsappStatus(orgId) {
+  const { data } = await supabase.from("integrations").select("status, settings").eq("org_id", orgId).eq("provider", "whatsapp").maybeSingle();
+  return { connected: !!(data && data.status === "connected"), template: !!(data && data.settings && data.settings.template_name) };
+}
 /** Permits added since the page loaded (online applications) — appended to D.assets.permits and marked as
  *  loaded, so they show at once and a later save treats them like any other row. Returns how many were new. */
 export async function mergeNewPermits(orgId, D) {
@@ -581,7 +621,7 @@ export async function mergeNewPermits(orgId, D) {
   let added = 0;
   for (const r of data || []) {
     if (have.has(r.id)) continue;
-    const arr = permitArr(r);
+    const arr = permitMeta(permitArr(r), r);
     arr._id = r.id;
     Object.defineProperty(arr, "_orig", { value: JSON.stringify(arr), writable: true, configurable: true, enumerable: false });
     if (D._seen) D._seen.add(r.id);
