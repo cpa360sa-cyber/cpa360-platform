@@ -1315,3 +1315,33 @@ export function subscribe(orgId, onChange) {
 export function unsubscribe(ch) {
   if (ch) supabase.removeChannel(ch);
 }
+/* ------------------------------------------------- whole-CPA reports (cpa-report.js) --- */
+const CPA_REPORT_COLS = "id, style, audience, title, period_from, period_to, sections, narrative, status, issued_at, issued_by, created_at, updated_at";
+export async function listCpaReports(orgId) {
+  const { data, error } = await supabase.from("cpa_reports").select(CPA_REPORT_COLS).eq("org_id", orgId).order("created_at", { ascending: false }).limit(200);
+  if (error) throw error;
+  return data || [];
+}
+export async function saveCpaReport(orgId, r) {
+  const row = { style: r.style, audience: r.audience, title: r.title, period_from: r.period_from, period_to: r.period_to,
+    sections: r.sections || [], narrative: r.narrative || {} };
+  const q = r.id ? supabase.from("cpa_reports").update(row).eq("id", r.id).eq("status", "Draft") : supabase.from("cpa_reports").insert({ ...row, org_id: orgId });
+  const { data, error } = await q.select(CPA_REPORT_COLS).single();
+  if (error) throw error;
+  return data;
+}
+export async function issueCpaReport(id, html, by) {
+  const { data, error } = await supabase.from("cpa_reports").update({ status: "Issued", issued_html: html, issued_at: new Date().toISOString(), issued_by: by || null })
+    .eq("id", id).select(CPA_REPORT_COLS).single();
+  if (error) throw error;
+  return data;
+}
+export async function getCpaReportHtml(id) {
+  const { data, error } = await supabase.from("cpa_reports").select("issued_html").eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data ? data.issued_html : "";
+}
+export async function deleteCpaReport(id) {
+  const { error } = await supabase.from("cpa_reports").delete().eq("id", id).eq("status", "Draft");
+  if (error) throw error;
+}

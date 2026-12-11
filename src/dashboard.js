@@ -25,6 +25,7 @@ import { renderFamilyTrees } from "./family-trees.js";
 import { renderIntake } from "./intake.js";
 import { openBirthdayPoster } from "./birthday-poster-ui.js";
 import { renderPermitsTab, heldStatus, isHeld } from "./permits.js";
+import { renderReportGenerator } from "./cpa-report.js";
 import { openReminderDialog } from "./birthday-reminder-ui.js";
 import { posterDoneToday, markPosterDone } from "./birthday-reminder.js";
 import { initDashLayout } from "./dash-layout.js";
@@ -1950,6 +1951,7 @@ function renderGovReports(host) {
   const next = all.filter((r) => !GOV_DONE.includes(r[5]) && r[4] && new Date(r[4] + "T23:59:59") >= today).sort((a, b) => String(a[4]).localeCompare(String(b[4])))[0];
   const nextDays = next ? Math.ceil((new Date(next[4] + "T23:59:59") - today) / 86400000) : null;
   host.innerHTML = `
+    <div id="gr-gen"></div>
     <div class="card" style="margin-bottom:16px;">
       <div class="card-head"><div><h3>Department desk</h3>
         <span class="hint">${esc(GOV_DEPT)} — CPA Office (Registrar of Communal Property Associations). Under the CPA Act regulations your annual return goes to the Department within two months of the AGM. Guidance only, not legal advice — confirm prescribed forms with the CPA Office.</span></div>
@@ -1963,6 +1965,7 @@ function renderGovReports(host) {
       </div>
     </div>
     <div id="gr-reg"></div>`;
+  renderReportGenerator(host.querySelector("#gr-gen"), reportCtx());
   const reg = host.querySelector("#gr-reg");
   mountRegister(reg, {
     title: "Government reports & returns", hint: "Every report the Department expects from this CPA — prepared, sent, discussed and acknowledged, with proof.",
@@ -2014,6 +2017,24 @@ function renderGovReports(host) {
   if (dm) dm.onclick = () => govEmailModal(null);
   if (dc) dc.onclick = () => govMeetModal(null);
   if (dk) dk.onclick = () => listEditor(govContactsEditor());
+}
+
+/* Whole-CPA Report Generator (cpa-report.js) — hands it the live data and the shared helpers. */
+function reportCtx() {
+  return {
+    DATA, orgId, CAN_EDIT, repo, fmtR, govModal, confirmModal, toast, pill, downloadFile, chairName, secName, sigImg,
+    myName: () => "", summary: dashSummary,
+    domainScores: () => DATA.score.domains.map((d) => ({ name: d.name, score: domainScore(d), weight: d.weight })),
+    offerDeptEmail: (title, from, to) => {
+      const c = (DATA.governance.contacts || []).find((x) => x[2]);
+      confirmModal(`Open an e-mail to the Department${c ? " (" + c[0] + ")" : ""} for this report? Save the printed report as PDF and attach it.`, () => {
+        const who = `${DATA.cpa.name}${DATA.cpa.reg ? " (" + DATA.cpa.reg + ")" : ""}`;
+        openMailto(c ? c[2] : "", `${who} — ${title}`, [`Dear Registrar of Communal Property Associations,`, "",
+          `Please find attached the ${title} of ${who} for the period ${from} to ${to}, submitted for the attention of the Honourable Minister in terms of the Communal Property Associations Act, 1996 (Act No. 28 of 1996).`, "",
+          "Kindly acknowledge receipt.", "", "Yours faithfully,", "", chairName() || "Chairperson", "Chairperson", DATA.cpa.name].join("\r\n"));
+      });
+    },
+  };
 }
 
 function renderActions() {
