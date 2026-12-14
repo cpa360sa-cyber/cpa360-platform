@@ -67,6 +67,7 @@ const f2 = (n) => (Math.round(n * 100) / 100).toString();
 /** → PDF bytes.  o.cpaName / o.cpaReg print in the heading and footer (both optional). */
 export function makeApplicationFormPdf(o = {}) {
   const cpa = String(o.cpaName || "").trim(), reg = String(o.cpaReg || "").trim();
+  const VALUES = o.values || {};                         // optional pre-filled answers { fieldName: text | true }
   const objs = [null];                                   // objs[n] = body string
   const add = (body) => { objs.push(body); return objs.length - 1; };
   const reserve = () => add(null);
@@ -105,13 +106,15 @@ export function makeApplicationFormPdf(o = {}) {
     // a type-in box: drawn on the page too, so the printed form shows where to write
     p.field = (name, x, top, w, h, { multiline = false, size = multiline ? 9 : 10, tip = "" } = {}) => {
       p.rect(x, top, w, h, { fill: "1 1 1", stroke: LINE });
-      const n = add(`<< /Type /Annot /Subtype /Widget /FT /Tx /T ${pdfStr(uniq(name))}${tip ? ` /TU ${pdfStr(tip)}` : ""} /F 4 /Rect [${f2(x + 1)} ${f2(Y(top + h) + 1)} ${f2(x + w - 1)} ${f2(Y(top) - 1)}]`
+      const v = VALUES[name] != null && String(VALUES[name]) !== "" ? ` /V ${pdfStr(VALUES[name])}` : "";
+      const n = add(`<< /Type /Annot /Subtype /Widget /FT /Tx /T ${pdfStr(uniq(name))}${tip ? ` /TU ${pdfStr(tip)}` : ""}${v} /F 4 /Rect [${f2(x + 1)} ${f2(Y(top + h) + 1)} ${f2(x + w - 1)} ${f2(Y(top) - 1)}]`
         + ` /DA (/Helv ${size} Tf 0 g)${multiline ? " /Ff 4096" : ""} /MK << >> /Border [0 0 0] >>`);
       fields.push(n); p.annots.push(n);
     };
     p.check = (name, x, top, tip = "") => {
       p.rect(x, top, CHK, CHK, { stroke: LINE, lw: 0.8 });
-      const n = add(`<< /Type /Annot /Subtype /Widget /FT /Btn /T ${pdfStr(uniq(name))}${tip ? ` /TU ${pdfStr(tip)}` : ""} /F 4 /V /Off /AS /Off`
+      const on = VALUES[name] === true || VALUES[name] === "Yes";
+      const n = add(`<< /Type /Annot /Subtype /Widget /FT /Btn /T ${pdfStr(uniq(name))}${tip ? ` /TU ${pdfStr(tip)}` : ""} /F 4 /V /${on ? "Yes" : "Off"} /AS /${on ? "Yes" : "Off"}`
         + ` /Rect [${f2(x)} ${f2(Y(top + CHK))} ${f2(x + CHK)} ${f2(Y(top))}] /DA (/ZaDb 0 Tf 0 g) /MK << /CA (4) >>`
         + ` /AP << /N << /Yes ${AP_ON} 0 R /Off ${AP_OFF} 0 R >> /D << /Yes ${AP_ON} 0 R /Off ${AP_OFF} 0 R >> >> >>`);
       fields.push(n); p.annots.push(n);

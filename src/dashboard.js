@@ -4207,13 +4207,21 @@ function nextAppRef() {
 function editApplication(r, isNew) {
   openApplication(appCtx(), r, { isNew });
 }
-function newApplication() {
+function newApplication(pickForm) {
   const r = BENE_EDITORS.applications().blank();
-  openApplication(appCtx(), r, { isNew: true, tab: "details" });
+  openApplication(appCtx(), r, { isNew: true, tab: pickForm ? "people" : "details", pickForm: pickForm === true });
 }
 const appCtx = () => ({
   DATA, CAN_EDIT, govModal, hhChoices, refFromHhLabel, APP_EVIDENCE, APP_AFFIDAVIT, APP_STATUSES, APP_CLOSED, nextAppRef, printHtmlDoc,
   commit: (s) => commit(s), rerender: () => renderCurrent(), addApplicationPeople,
+  scanForm: async (files) => repo.scanFamilyTree({ org_id: orgId, mode: "application", files }),
+  attachDocs: async (r, files) => {
+    if (!r._id) { toast("Saved — attach the form with the paperclip in the list.", true); return; }
+    let n = 0;
+    for (const f of files) { try { await repo.uploadDoc(orgId, "bene-application", r._id, f); bumpDocCount("bene-application", r._id, 1); n++; } catch (e) { toast("Couldn't file the form: " + (e.message || e), true); } }
+    if (n) { toast(`The completed form (${n} file${n > 1 ? "s" : ""}) is filed with application ${r[0]}.`); renderCurrent(); }
+  },
+  formPdf: (values, name) => saveBlobAs(new Blob([makeApplicationFormPdf({ cpaName: DATA.cpa.name, cpaReg: DATA.cpa.reg, values })], { type: "application/pdf" }), name.replace(/[\\/:*?"<>|]+/g, " ")),
 });
 /* Approved application → the register: one member per chosen person, linked to the household, their generation and
    their parent (another person in the application, or someone already on the register). Exact register matches are
@@ -4310,12 +4318,15 @@ function renderBeneApplications(host) {
     manage: () => listEditor(BENE_EDITORS.applications()),
     bulkKey: "bene-applications", filterCol: 12, filterLabel: "Status", section: "beneficiary_applications",
     search: "Search family, applicant, ODI, ref…",
-    extraTools: [...(CAN_EDIT ? [`<button class="btn primary" data-app-new type="button">+ New application</button>`] : []),
+    extraTools: [...(CAN_EDIT ? [`<button class="btn primary" data-app-new type="button">+ New application</button>`,
+      `<button class="btn" data-app-upload type="button" title="A filled-in PDF of the form, or photos / a scan of a form filled in by hand — the details and every person are read in for you to check">Upload a completed form</button>`] : []),
       `<button class="btn" data-app-form type="button" title="A fillable PDF the family can type into or print and complete by hand">Download application form (PDF)</button>`],
     rerender: () => renderBeneApplications(host),
   });
   const an = host.querySelector("[data-app-new]");
-  if (an) an.onclick = newApplication;
+  if (an) an.onclick = () => newApplication(false);
+  const au = host.querySelector("[data-app-upload]");
+  if (au) au.onclick = () => newApplication(true);
   const af = host.querySelector("[data-app-form]");
   if (af) af.onclick = () => {
     const name = (DATA.cpa.name || "CPA").replace(/[\\/:*?"<>|]+/g, " ").trim();
