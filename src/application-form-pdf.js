@@ -176,9 +176,9 @@ export function makeApplicationFormPdf(o = {}) {
   /* ---------------- page 2: family members + documents ---------------- */
   p = page(); y = M;
   y = p.section(y, "C.  FAMILY MEMBERS APPLYING");
-  y = p.para(M, y, W, "List everyone this application covers, including the applicant. If there are more people, attach a page with the same columns.", 8.5, false, GREY) + 6;
-  const cols = [["No.", 22], ["Full name", 142], ["ID number", 96], ["Date of birth", 62], ["Relationship to the ODI", 104], ["Parent's name", W - 22 - 142 - 96 - 62 - 104]];
-  const keys = [null, "name", "id", "dob", "relationship", "parent"];
+  y = p.para(M, y, W, "List everyone this application covers, from the ODI down: the applicant, their parents and grandparents (also if deceased), children and grandchildren. Give each person's parent so the family line is clear. If there are more people, attach a page with the same columns.", 8.5, false, GREY) + 6;
+  const cols = [["No.", 20], ["Full name", 112], ["ID number", 86], ["Date of birth", 56], ["M / F", 26], ["Relation to ODI", 88], ["Parent's name", W - 20 - 112 - 86 - 56 - 26 - 88 - 36], ["Alive?", 36]];
+  const keys = [null, "name", "id", "dob", "gender", "relationship", "parent", "alive"];
   let cx = M;
   p.rect(M, y, W, 16, { fill: SHADE, stroke: LINE });
   cols.forEach(([h, w]) => { p.text(cx + 4, y + 4.5, h, 7.5, true, NAVY); cx += w; });

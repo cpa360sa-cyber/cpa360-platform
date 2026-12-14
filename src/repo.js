@@ -269,7 +269,8 @@ export async function loadOrg(orgId) {
       applications: (applications || []).map((r) => tagArr(
         [r.ref || "", r.family_name, r.applicant_name || "", r.applicant_id || "", r.contact || "", r.address || "",
          r.claimed_odi || "", r.household_ref || "", r.relationship || "", r.members_count ?? "", r.lodged_on || "",
-         Array.isArray(r.evidence) ? r.evidence : [], r.status, r.decision_on || "", r.decision_ref || "", r.notes || ""], r)),
+         Array.isArray(r.evidence) ? r.evidence : [], r.status, r.decision_on || "", r.decision_ref || "", r.notes || "",
+         Array.isArray(r.people) ? r.people : []], r)),
     },
     assets: {
       land: (land || []).map((r) => tagArr([r.portion, r.primary_use || "", num(r.extent_ha), r.lease || "", r.status], r)),
@@ -1098,7 +1099,7 @@ export async function saveSection(orgId, section, D) {
         claimed_odi: nn(r[6]), household_ref: nn(r[7]), relationship: nn(r[8]),
         members_count: r[9] === "" || r[9] == null ? null : Math.round(num(r[9])), lodged_on: nn(r[10]),
         evidence: Array.isArray(r[11]) ? r[11] : [], status: r[12] || "Received",
-        decision_on: nn(r[13]), decision_ref: nn(r[14]), notes: nn(r[15]), sort: i,
+        decision_on: nn(r[13]), decision_ref: nn(r[14]), notes: nn(r[15]), people: Array.isArray(r[16]) ? r[16] : [], sort: i,
       }));
     case "beneficiary_disputes":
       return reconcile("beneficiary_disputes", orgId, D.beneficiaryCentre.disputes, (r, i) => ({

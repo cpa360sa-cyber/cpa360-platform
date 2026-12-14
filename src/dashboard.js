@@ -26,6 +26,7 @@ import { renderIntake } from "./intake.js";
 import { openBirthdayPoster } from "./birthday-poster-ui.js";
 import { renderPermitsTab, heldStatus, isHeld } from "./permits.js";
 import { renderReportGenerator } from "./cpa-report.js";
+import { openApplication, lineOrder, personMatches } from "./bene-application.js";
 import { openReminderDialog } from "./birthday-reminder-ui.js";
 import { posterDoneToday, markPosterDone } from "./birthday-reminder.js";
 import { initDashLayout } from "./dash-layout.js";
@@ -4203,9 +4204,79 @@ function nextAppRef() {
   const max = (DATA.beneficiaryCentre.applications || []).reduce((m, r) => String(r[0]).startsWith(pre) ? Math.max(m, parseInt(String(r[0]).slice(pre.length), 10) || 0) : m, 0);
   return pre + String(max + 1).padStart(3, "0");
 }
-function editApplication(r) {
-  const cfg = BENE_EDITORS.applications();
-  openModal("Application — " + (r[1] || "(no family)"), cfg.fields(r), (o) => { cfg.write(r, o); renderCurrent(); commit(cfg.section); });
+function editApplication(r, isNew) {
+  openApplication(appCtx(), r, { isNew });
+}
+function newApplication() {
+  const r = BENE_EDITORS.applications().blank();
+  openApplication(appCtx(), r, { isNew: true, tab: "details" });
+}
+const appCtx = () => ({
+  DATA, CAN_EDIT, govModal, hhChoices, refFromHhLabel, APP_EVIDENCE, APP_AFFIDAVIT, APP_STATUSES, APP_CLOSED, nextAppRef, printHtmlDoc,
+  commit: (s) => commit(s), rerender: () => renderCurrent(), addApplicationPeople,
+});
+/* Approved application → the register: one member per chosen person, linked to the household, their generation and
+   their parent (another person in the application, or someone already on the register). Exact register matches are
+   linked instead of duplicated. A family with no household yet gets a new one. */
+const APP_ORD = (n) => n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th");
+function addApplicationPeople(app) {
+  const people = Array.isArray(app[16]) ? app[16] : [];
+  const pending = lineOrder(people).map((o) => o.p).filter((p) => !p.added);
+  if (!pending.length) { toast(people.length ? "Everyone in this application is already on the register." : "This application has no people listed yet.", true); return; }
+  const reg = DATA.beneficiaryCentre.register || [];
+  const hasKids = (p) => people.some((q) => q.parent === p.id);
+  const plan = pending.map((p) => {
+    const m = personMatches(p, reg, [], null, app[7]).find((q) => q.kind === "register" && q.level === "exact");
+    return { p, match: m, act: m ? "link" : p.alive === false ? (hasKids(p) ? "add" : "skip") : "add" };
+  });
+  const hhOpts = hhChoices(app[7]);
+  const newRef = nextHouseholdRef();
+  const odiP = people.find((p) => p.gen === "ODI");
+  const { scrim, close } = govModal(`Add ${app[1] || "the family"} to the register`, `
+    <p class="hint" style="margin:0 0 10px;">Each person becomes a member of the household, with their generation and parent, so the register and the family tree show the whole line. Deceased ancestors can be recorded too — they keep the line from the ODI intact. Everyone starts as <b>Pending</b> verification.</p>
+    <div class="field"><label for="ap-hh">Household (ODI)</label><select id="ap-hh">
+      ${app[7] ? "" : `<option value="__new">New household ${esc(newRef)} — ODI ${esc((odiP && odiP.name) || app[6] || "(not named)")}</option>`}
+      ${hhOpts.options.filter(Boolean).map((o) => `<option${o === hhOpts.current ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>
+    <div class="table-wrap"><table><thead><tr><th>Person</th><th>Generation</th><th>Status</th><th>What to do</th></tr></thead><tbody>
+      ${plan.map((x, i) => `<tr><td><b>${esc(x.p.name)}</b>${x.p.idm ? `<div class="hint mono">${esc(x.p.idm)}</div>` : ""}</td><td>${esc(x.p.gen || "—")}</td><td>${x.p.alive === false ? "Deceased" : "Living"}</td>
+        <td><select data-ap="${i}">${x.match ? `<option value="link" selected>Already on the register — link to ${esc(x.match.ref)}</option><option value="add">Add anyway (a different person)</option>` : `<option value="add"${x.act === "add" ? " selected" : ""}>${x.p.alive === false ? "Add as deceased" : "Add to the register"}</option>`}<option value="skip"${x.act === "skip" ? " selected" : ""}>Don't add</option></select></td></tr>`).join("")}
+    </tbody></table></div>`,
+    `<button class="btn" data-act="close" type="button">Cancel</button><button class="btn primary" id="ap-go" type="button">Add to the register</button>`, 760);
+  scrim.querySelector("#ap-go").onclick = async () => {
+    plan.forEach((x, i) => (x.act = scrim.querySelector(`[data-ap="${i}"]`).value));
+    const hhSel = scrim.querySelector("#ap-hh").value;
+    let hh = hhSel === "__new" ? newRef : refFromHhLabel(hhSel);
+    if (hhSel === "__new") {
+      const h = BENE_EDITORS.households().blank();
+      h[0] = newRef; h[1] = app[2] || ""; h[2] = (odiP && odiP.name) || app[6] || ""; h[3] = (odiP && odiP.idm) || ""; h[15] = app[4] || ""; h[16] = app[5] || "";
+      h[18] = new Date().toISOString().slice(0, 10); h[21] = `Application ${app[0]}`;
+      DATA.beneficiaryCentre.households.push(h);
+      await commit("households");
+    }
+    const today = new Date().toISOString().slice(0, 10), rowOf = new Map(), refOf = new Map();
+    plan.forEach((x) => { if (x.act === "link" && x.match) refOf.set(x.p.id, x.match.ref); });
+    plan.filter((x) => x.act === "add").forEach((x) => {
+      const p = x.p, lvl = p.gen === "ODI" ? 0 : (/^(\d)/.exec(p.gen || "") || [])[1];
+      const role = p.gen === "ODI" ? "ODI" : lvl ? `${APP_ORD(+lvl)} Descendant` : "";
+      const row = ["", p.name, p.gender || "Unspecified", p.dob || "", p.idm || "", hh, /^(self|applicant)$/i.test(p.rel || "") ? app[4] || "" : "", today,
+        p.alive === false ? "Deceased" : "Active", "Pending", `Added from application ${app[0]}${p.rel ? ` (${p.rel} of the applicant)` : ""}`, role, "", false, "", "", ""];
+      reg.push(row); rowOf.set(p.id, row);
+    });
+    allocateRefs();
+    rowOf.forEach((row, id) => refOf.set(id, row[0]));
+    rowOf.forEach((row, id) => {
+      const p = people.find((q) => q.id === id), par = p && p.parent;
+      row[14] = !par ? "" : String(par).startsWith("reg:") ? par.slice(4) : refOf.get(par) || "";
+    });
+    plan.forEach((x) => { if (x.act !== "skip" && refOf.get(x.p.id)) x.p.added = refOf.get(x.p.id); });
+    if (!app[7]) app[7] = hh;
+    if (people.every((p) => p.added || plan.find((x) => x.p === p && x.act === "skip"))) app[12] = "Added to Register";
+    close();
+    await commit("beneficiaries");
+    await commit("beneficiary_applications");
+    renderCurrent();
+    toast(`${rowOf.size} added to the register${refOf.size - rowOf.size ? `, ${refOf.size - rowOf.size} linked to existing members` : ""} — household ${hh}.`);
+  };
 }
 function renderBeneApplications(host) {
   const a = (DATA.beneficiaryCentre.applications ||= []);
@@ -4219,7 +4290,7 @@ function renderBeneApplications(host) {
       statTile("No police affidavit", noAffidavit, "Open applications missing it", noAffidavit ? "critical" : "good"),
       statTile("Approved", a.filter((r) => r[12] === "Approved" || r[12] === "Added to Register").length, "Incl. added to the register", "good"),
     ],
-    columns: [{ label: "Ref." }, { label: "Family" }, { label: "Applicant" }, { label: "Claimed ODI" }, { label: "People" }, { label: "Lodged" },
+    columns: [{ label: "Ref." }, { label: "Family" }, { label: "Applicant" }, { label: "Claimed ODI" }, { label: "People in the application" }, { label: "Lodged" },
       { label: "Evidence" }, { label: "Docs" }, { label: "Status" }, { label: "" }],
     rows: () => a,
     empty: "No applications yet — use “Add application” when a family applies.",
@@ -4228,18 +4299,23 @@ function renderBeneApplications(host) {
       return [`<span class="mono" style="color:var(--ink-muted);">${esc(r[0])}</span>`, `<span style="font-weight:600;">${esc(r[1])}</span>`,
         esc(r[2]) + (r[4] ? `<div class="hint">${esc(r[4])}</div>` : ""),
         esc(r[6]) + (r[7] ? `<div class="hint mono">${esc(r[7])}</div>` : ""),
-        `<span class="mono">${esc(r[9])}</span>`, `<span class="mono">${esc(r[10])}</span>`,
+        (() => { const ps = r[16] || [], liv = ps.filter((p) => p.alive !== false), added = ps.filter((p) => p.added).length;
+          return ps.length ? `<b>${liv.length}</b> living${ps.length - liv.length ? ` · ${ps.length - liv.length} deceased` : ""}${added ? ` · ${pill(added + " on register", "good")}` : ""}<div class="hint" style="max-width:240px;">${esc(liv.slice(0, 4).map((p) => p.name).join(", "))}${liv.length > 4 ? ` +${liv.length - 4} more` : ""}</div>`
+            : `<span class="mono">${esc(r[9])}</span>${r[9] ? `<div class="hint">names not captured yet</div>` : ""}`; })(),
+        `<span class="mono">${esc(r[10])}</span>`,
         `<span class="mono">${ev.length}/${APP_EVIDENCE.length}</span> ${aff ? pill("Affidavit", "good") : pill("No affidavit", "critical")}`,
         docChip("bene-application", r._id, "Application documents"), statusPill(r[12]),
-        CAN_EDIT ? `<button type="button" class="btn small" data-app-i="${a.indexOf(r)}">Open</button>` : ""];
+        `<button type="button" class="btn small" data-app-i="${a.indexOf(r)}">Open</button>`];
     },
     manage: () => listEditor(BENE_EDITORS.applications()),
-    addNew: { label: "Add application", editor: () => BENE_EDITORS.applications() },
     bulkKey: "bene-applications", filterCol: 12, filterLabel: "Status", section: "beneficiary_applications",
     search: "Search family, applicant, ODI, ref…",
-    extraTools: [`<button class="btn" data-app-form type="button" title="A fillable PDF the family can type into or print and complete by hand">Download application form (PDF)</button>`],
+    extraTools: [...(CAN_EDIT ? [`<button class="btn primary" data-app-new type="button">+ New application</button>`] : []),
+      `<button class="btn" data-app-form type="button" title="A fillable PDF the family can type into or print and complete by hand">Download application form (PDF)</button>`],
     rerender: () => renderBeneApplications(host),
   });
+  const an = host.querySelector("[data-app-new]");
+  if (an) an.onclick = newApplication;
   const af = host.querySelector("[data-app-form]");
   if (af) af.onclick = () => {
     const name = (DATA.cpa.name || "CPA").replace(/[\\/:*?"<>|]+/g, " ").trim();
@@ -7123,7 +7199,7 @@ const BENE_EDITORS = {
   applications: () => ({
     title: "New applications", arr: (DATA.beneficiaryCentre.applications ||= []), section: "beneficiary_applications",
     rowLabel: (r) => `${r[0] || "(no ref)"} — ${r[1]} · ${r[12]}`,
-    blank: () => [nextAppRef(), "", "", "", "", "", "", "", "", "", new Date().toISOString().slice(0, 10), [], "Received", "", "", ""],
+    blank: () => [nextAppRef(), "", "", "", "", "", "", "", "", "", new Date().toISOString().slice(0, 10), [], "Received", "", "", "", []],
     fields: (r) => [
       { key: "ref", label: "Application no.", type: "text", value: r[0] },
       { key: "family", label: "Family making the application (e.g. the Mabuza family)", type: "text", value: r[1], required: true },
