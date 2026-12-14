@@ -11,6 +11,7 @@
    Everything else — renderers, charts, editors, modals, print — is unchanged.
    ============================================================================ */
 import * as repo from "./repo.js";
+import { supabase } from "./supabase.js";
 import { qrSvg } from "./qr.js";
 import { renderCommunication, openDeathNotice } from "./communication.js";
 import { processSignatureImage } from "./orgs.js";
@@ -24,7 +25,8 @@ import { openIdIntake } from "./id-intake.js";
 import { renderFamilyTrees } from "./family-trees.js";
 import { renderIntake } from "./intake.js";
 import { openBirthdayPoster } from "./birthday-poster-ui.js";
-import { renderPermitsTab, heldStatus, isHeld } from "./permits.js";
+import { renderPermitsTab, heldStatus, isHeld, openPermitById, newCompartmentApplication } from "./permits.js";
+import { mountTimberMap } from "./timber-map.js";
 import { renderReportGenerator } from "./cpa-report.js";
 import { openApplication, lineOrder, personMatches } from "./bene-application.js";
 import { openReminderDialog } from "./birthday-reminder-ui.js";
@@ -4632,13 +4634,14 @@ const ASSET_TABS = [
   { id: "allocations", label: "Allocations" },
   { id: "leases", label: "Leases" },
   { id: "permits", label: "Permits & Licences" },
+  { id: "timbermap", label: "Timber Map" },
   { id: "infrastructure", label: "Infrastructure" },
   { id: "register", label: "Asset Register" },
   { id: "maintenance", label: "Maintenance" },
 ];
 const ASSET_PANELS = {
   parcels: renderAssetParcels, allocations: renderAssetAllocations, leases: renderAssetLeases,
-  permits: renderAssetPermits, infrastructure: renderAssetInfra, register: renderAssetRegister, maintenance: renderAssetMaint,
+  permits: renderAssetPermits, timbermap: renderAssetTimberMap, infrastructure: renderAssetInfra, register: renderAssetRegister, maintenance: renderAssetMaint,
 };
 function renderAssets() {
   const strip = $("assets-subtabs");
@@ -4709,6 +4712,18 @@ function renderAssetLeases(host) {
 }
 /* Permits & Licences → permits.js (applications, case files, issuing, licences the CPA holds). */
 function renderAssetPermits(host) { renderPermitsTab(host, permitCtx()); }
+/* Timber Map (timber-map.js): aerial maps with the land compartments outlined and the permits linked to each. */
+let timberMap = null;
+function renderAssetTimberMap(host) {
+  if (timberMap) { try { timberMap.unmount(); } catch (e) {} timberMap = null; }
+  host.innerHTML = `<div class="card"><div class="card-head"><div><h3>Timber Map</h3><span class="hint">The farm's aerial map with every land compartment outlined — timber, orchards, grazing — and the permits issued for each. Tap a compartment to see its permits or start a new timber permit for it.</span></div></div><div id="tm-host"></div></div>`;
+  const toPermits = () => { SUBTAB.assets = "permits"; SUBTAB.permitView = "issued"; renderCurrent(); };
+  mountTimberMap(host.querySelector("#tm-host"), {
+    supabase, orgId, canEdit: CAN_EDIT, toast,
+    onOpenPermit: (id) => { toPermits(); openPermitById(permitCtx(), id, () => renderCurrent()); },
+    onNewPermit: (comp) => { toPermits(); newCompartmentApplication(permitCtx(), () => renderCurrent(), comp); },
+  }).then((h) => { timberMap = h; }).catch((e) => { host.querySelector("#tm-host").innerHTML = `<p class="hint">Couldn't load the timber map: ${esc(e.message || e)}</p>`; });
+}
 function permitCtx() {
   return {
     DATA, orgId, CAN_EDIT, SUBTAB, repo, esc, toast, pill, statusPill, statTile, fmtR, fmtDay,

@@ -579,10 +579,11 @@ export function permitArr(r) {
 export function permitMeta(arr, r) {
   arr._vt = r.verify_token || ""; arr._sentAt = r.holder_sent_at || ""; arr._sentVia = r.holder_sent_via || "";
   arr._stageAt = r.stage_changed_at || r.submitted_at || ""; arr._screen = r.screening && typeof r.screening === "object" ? r.screening : {};
+  if ("compartment_id" in r) arr._comp = r.compartment_id || "";
   return arr;
 }
 export async function getPermitMeta(permitId) {
-  const { data, error } = await supabase.from("permits").select("verify_token, holder_sent_at, holder_sent_via, stage_changed_at, screening").eq("id", permitId).maybeSingle();
+  const { data, error } = await supabase.from("permits").select("verify_token, holder_sent_at, holder_sent_via, stage_changed_at, screening, compartment_id").eq("id", permitId).maybeSingle();
   if (error) throw error;
   return data;
 }
@@ -1344,5 +1345,16 @@ export async function getCpaReportHtml(id) {
 }
 export async function deleteCpaReport(id) {
   const { error } = await supabase.from("cpa_reports").delete().eq("id", id).eq("status", "Draft");
+  if (error) throw error;
+}
+
+/* ------------------------------------------------- land compartments (timber-map.js) --- */
+export async function listCompartments(orgId) {
+  const { data, error } = await supabase.from("land_compartments").select("id, name, portion, kind, species").eq("org_id", orgId).order("sort");
+  if (error) throw error;
+  return data || [];
+}
+export async function setPermitCompartment(permitId, compartmentId) {
+  const { error } = await supabase.from("permits").update({ compartment_id: compartmentId || null }).eq("id", permitId);
   if (error) throw error;
 }

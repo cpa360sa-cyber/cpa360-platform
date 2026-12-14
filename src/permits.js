@@ -248,7 +248,7 @@ async function newApplication(c, rerender, prefill) {
   if (!types.length) { c.toast("Add a permit type first (Permit types & fees).", true); return; }
   const p = prefill || blankRow();
   const t0 = typeOf(p).name !== "Other" ? typeOf(p) : types[0];
-  c.openModal(prefill ? "Renewal application" : "New permit application", [
+  c.openModal(prefill ? prefill.__title || "Renewal application" : "New permit application", [
     { key: "info", label: "Captured at the office", type: "info", value: "For someone applying in person or on a paper form. Online applications arrive here by themselves." },
     { key: "type", label: "Permit type", type: "select", options: types.map((t) => t.name), value: t0.name },
     { key: "name", label: "Applicant full name", type: "text", value: p[P.appName], required: true },
@@ -282,11 +282,13 @@ async function newApplication(c, rerender, prefill) {
       [P.purpose]: o.purpose, [P.from]: o.from, [P.to]: o.to, [P.method]: o.method, [P.transport]: o.transport, [P.buyer]: o.buyer,
       [P.fee]: feeFor(t, o.qty), [P.feeStatus]: feeFor(t, o.qty) > 0 ? "Due" : "Not required", [P.renewalOf]: prefill ? prefill[P.renewalOf] : "",
     });
+    if (prefill && prefill._comp) r._comp = prefill._comp;
     c.DATA.assets.permits.push(r);
     rerender();
     c.commit("permits").then(() => {
       if (!r._id) return;
-      c.repo.addPermitEvent(c.orgId, r._id, { kind: prefill ? "renewal" : "submitted", title: prefill ? `Renewal application captured (renews ${prefill.__renews || "an earlier permit"})` : "Application captured at the office", detail: `${t.name} · ${o.item} · ${o.qty}\nSite: ${o.site}` }).catch(() => {});
+      if (r._comp) c.repo.setPermitCompartment(r._id, r._comp).catch(() => {});
+      c.repo.addPermitEvent(c.orgId, r._id, { kind: prefill && !prefill._comp ? "renewal" : "submitted", title: prefill && !prefill._comp ? `Renewal application (renews ${prefill.__renews || "an earlier permit"})` : "Application captured at the office", detail: `${t.name} · ${o.item} · ${o.qty}\nSite: ${o.site}` }).catch(() => {});
       c.toast(`Application ${r[P.appRef]} saved.`);
       openCase(c, r, rerender);
     });
@@ -356,6 +358,7 @@ function openCase(c, r, rerender) {
       <span style="margin-left:auto;">${c.docChip("permit-application", r._id, "Application documents")} <span class="hint">documents</span></span>
     </div>
     ${stepper(c, r)}
+    <p class="hint" style="margin:-6px 0 10px;" id="pm-comp">${r._id ? `Land compartment: <b data-compname>${r._comp ? "…" : "not linked"}</b>${c.CAN_EDIT ? ` · <button type="button" class="linkbtn" data-pa="comp">${r._comp ? "change" : "link to a compartment"}</button>` : ""}` : ""}</p>
     ${r._sentAt ? `<p class="hint" style="margin:-6px 0 10px;">Permit sent to the holder ${e(c.fmtDay(String(r._sentAt).slice(0, 10)))}${r._sentVia ? " by " + e(r._sentVia) : ""}.</p>` : ""}
     ${c.CAN_EDIT ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">${actionsFor(r).map(btn).join("")}
       ${r[P.phone] ? `<button type="button" class="btn small" data-pa="wa" style="background:#25d366;border-color:#25d366;color:#06361a;">WhatsApp applicant</button>` : ""}
@@ -367,6 +370,7 @@ function openCase(c, r, rerender) {
     <div id="pm-hist" class="hint">Loading…</div>`,
     `${c.CAN_EDIT ? `<button class="btn" type="button" data-pa="edit">Edit details</button>` : ""}<button class="btn primary" data-act="close" type="button">Close</button>`, 880);
   CASE_CLOSE = close;
+  if (r._comp) c.repo.listCompartments(c.orgId).then((l) => { const m = l.find((x) => x.id === r._comp), el = scrim.querySelector("[data-compname]"); if (el) el.textContent = m ? `${m.name}${m.portion ? " (" + m.portion + ")" : ""}` : "not linked"; }).catch(() => {});
   const reopen = () => { if (CASE_CLOSE === close) CASE_CLOSE = null; close(); rerender(); const fresh = c.DATA.assets.permits.find((x) => x === r); if (fresh) openCase(c, fresh, rerender); };
   if ([...OPEN_STAGES.filter((s) => !["Awaiting Payment", "Approved"].includes(s))].includes(st) || (r._screen && (r._screen.rec || r._screen.items))) screeningPanel(c, r, scrim.querySelector("#pm-screen"), reopen);
   c.wireDocChips(scrim, [r], () => `${refOf(r)} — ${r[P.appName] || "applicant"}`);
@@ -481,6 +485,7 @@ function openCase(c, r, rerender) {
     back: () => c.openModal("Send back to screening", [{ key: "why", label: "What still needs checking?", type: "textarea", value: "", required: true }],
       (o) => { setStage("Under Review"); save({ kind: "stage", title: "Sent back to screening", detail: o.why }); }, "Send back"),
     send: () => notifyApplicant(c, r, "issued", reopen),
+    comp: () => pickCompartment(c, r, reopen),
     digital: () => ensureMeta(c, r).then(() => { const u = digitalUrl(r); if (u) window.open(u, "_blank", "noopener"); else c.toast("Save the permit first.", true); }),
     cert: () => certificate(c, r, true),
     word: () => certificate(c, r, false),
@@ -962,4 +967,37 @@ async function sendAll(c, rows, rerender) {
     box.querySelector("#sa-skip").onclick = () => { i++; paint(); };
   };
   paint();
+}
+
+/* ---- entry points for the Timber Map (timber-map.js via dashboard.js) ---- */
+export async function openPermitById(c, id, rerender) {
+  let r = (c.DATA.assets.permits || []).find((x) => x._id === id);
+  if (!r) { try { await c.repo.mergeNewPermits(c.orgId, c.DATA); } catch (e) {} r = (c.DATA.assets.permits || []).find((x) => x._id === id); }
+  await ensureTypes(c);
+  if (r) openCase(c, r, rerender); else c.toast("That permit isn't in the register yet — reload the page.", true);
+}
+export function newCompartmentApplication(c, rerender, comp) {
+  const p = blankRow();
+  Object.assign(p, { [P.type]: "Timber harvesting", [P.site]: comp.name, [P.location]: [comp.portion, comp.name].filter(Boolean).join(" — "), [P.item]: comp.species || "" });
+  p._comp = comp.id; p.__title = `New timber permit — ${comp.name}`;
+  return newApplication(c, rerender, p);
+}
+async function pickCompartment(c, r, after) {
+  let list = [];
+  try { list = await c.repo.listCompartments(c.orgId); } catch (e) { c.toast("Couldn't load the compartments.", true); return; }
+  if (!list.length) { c.toast("No land compartments yet — add them on Land & Assets → Timber Map.", true); return; }
+  const label = (x) => `${x.name}${x.portion ? " (" + x.portion + ")" : ""}`;
+  const cur = list.find((x) => x.id === r._comp);
+  c.openModal("Link to a land compartment", [
+    { key: "info", label: "", type: "info", value: "The compartment this permit covers. It shows on the Timber Map and in its permit list." },
+    { key: "comp", label: "Compartment", type: "select", options: ["— none —", ...list.map(label)], value: cur ? label(cur) : "— none —" },
+  ], (o) => {
+    const pick = list.find((x) => label(x) === o.comp) || null;
+    c.repo.setPermitCompartment(r._id, pick ? pick.id : null).then(() => {
+      r._comp = pick ? pick.id : "";
+      if (pick && !r[P.site]) { r[P.site] = pick.name; c.commit("permits"); }
+      c.repo.addPermitEvent(c.orgId, r._id, { kind: "note", title: pick ? `Linked to compartment ${pick.name}` : "Compartment link removed" }).catch(() => {});
+      after();
+    }).catch((err) => c.toast("Couldn't save: " + (err.message || err), true));
+  }, "Save");
 }
